@@ -1,3 +1,12 @@
+# MVP05-Plus Beta 4.1
+
+## League News
+- **Deadline grades:** every club that made a deal now gets a letter grade, judged by its biggest deal. Winners (B+ and up) and losers (C and down) get a write-up, and the clubs that came out about even get a line each.
+- **Trade grades:** clearer wording when the two players in a deal are about equally good.
+
+## Updating
+*Settings → Updates*.
+
 # MVP05-Plus Beta 4.0
 
 The Dynasty Save Editor, custom soundtracks, Add to Steam, and League News reworked from the ground up.
