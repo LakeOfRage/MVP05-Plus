@@ -4857,8 +4857,22 @@ def _deadline_articles(x, c):
         return got, gave
 
     # winners, losers, stood pat
-    winners = [t for t in clubs if club_score(t) > 0.05][:4]
-    losers = [t for t in reversed(clubs) if club_score(t) < -0.05 and t not in winners][:3]
+    # (every club that dealt is graded: the winners and losers written up, the rest in a line each)
+    # (the grades below: winners B+ and up, losers C and down, the rest in between)
+    winners = [t for t in clubs if club_score(t) >= 0.08]
+    losers = [t for t in reversed(clubs) if club_score(t) < -0.08 and t not in winners]
+    between = [t for t in clubs if t not in winners and t not in losers]
+
+    def club_grade(t):
+        z = club_score(t)
+        return next(g for lim, g in ((0.3, "A"), (0.15, "A-"), (0.08, "B+"), (0.03, "B"), (-0.03, "B-"),
+                                     (-0.08, "C+"), (-0.15, "C"), (-0.3, "D"), (-9e9, "F")) if z >= lim)
+
+    def biggest(t, sign=0):
+        """the club's biggest deal (by the most value moved), among those that went its way (sign 1), against it
+        (-1) or either"""
+        ds = [z for z in per[t] if sign == 0 or (z[1]["rel"] > 0) == (sign > 0)] or per[t]
+        return max(ds, key=lambda z: max(z[1]["got_w"], z[1]["gave_w"]))[1]
     pat = [t for t in x.rec if t not in per and x.contending(t) and x.needs(t)] if x.at != {} else []
     pat.sort(key=lambda t: x.gb(t))
     pat = pat[:4]
@@ -4895,7 +4909,7 @@ def _deadline_articles(x, c):
 
     def winner_text(t):
         deals = per[t]
-        s_ = max(deals, key=lambda z: z[1]["rel"])[1]
+        s_ = biggest(t, 1)
         got = sorted(s_["got"], key=x.value, reverse=True)
         gave = sorted(s_["gave"], key=x.value, reverse=True)
         if not got:
@@ -4961,7 +4975,7 @@ def _deadline_articles(x, c):
 
     def loser_text(t):
         deals = per[t]
-        s_ = min(deals, key=lambda z: z[1]["rel"])[1]
+        s_ = biggest(t, -1)
         got = sorted(s_["got"], key=x.value, reverse=True)
         gave = sorted(s_["gave"], key=x.value, reverse=True)
         if not gave:
@@ -5019,13 +5033,33 @@ def _deadline_articles(x, c):
                     f"Quiet deadline for the {x.club(t)}{at}: no additions, with {what} still unsettled.",
                     f"The {x.club(t)}{at} decided against buying, even with {what} unresolved.")
 
+    def between_text(t):
+        """a line for a club that came out about even: its biggest deal"""
+        s_ = biggest(t)
+        got = sorted(s_["got"], key=x.value, reverse=True)
+        gave = sorted(s_["gave"], key=x.value, reverse=True)
+        sit = situation(t)
+        g_ = listed([x.name(k) for k in got[:2]]) or "nothing of note"
+        v_ = listed([x.name(k) for k in gave[:2]]) or "nothing of note"
+        seed = f"{pub}{t}e"
+        n_ = len(per[t])
+        more = f" It was one of {N._num(n_)} deals they made." if n_ > 1 else ""
+        return pick_new_dl(seed, f"The {x.club(t)}" + (f" ({sit})" if sit else "") + f" got {g_} for {v_}. "
+                                 "About even." + more,
+                           f"The {x.club(t)}" + (f" ({sit})" if sit else "") + f" swapped {v_} for {g_}, a fair "
+                           "trade." + more,
+                           f"The {x.club(t)}" + (f" ({sit})" if sit else "") + f" traded {v_} for {g_}, and neither "
+                           "side gave much ground." + more,
+                           f"A wash for the {x.club(t)}" + (f" ({sit})" if sit else "") + f": {v_} out, {g_} in." + more)
+
     for title, clubs_, fn in (("Winners", winners, winner_text), ("Losers", losers, loser_text),
-                              ("Sat it out", pat, pat_text)):
+                              ("In between", between, between_text), ("Sat it out", pat, pat_text)):
         paras = [(t, fn(t)) for t in clubs_]
         paras = [(t, p_) for t, p_ in paras if p_]
         if paras:
             blocks.append(("h", title))
-            blocks.append(("ol", [(x.full(t), p_) for t, p_ in paras]))
+            blocks.append(("ol", [(x.full(t) + ("" if title == "Sat it out" else f": {club_grade(t)}"), p_)
+                                  for t, p_ in paras]))
     head = pick_new_dl(pub, "Deadline winners and losers", "Who won the trade deadline?",
                 "The trade deadline: winners, losers and the clubs that sat it out" if pat else
                 "The trade deadline: winners and losers", "Grading the deadline", "The deadline report card",
