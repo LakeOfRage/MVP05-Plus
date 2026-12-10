@@ -4127,7 +4127,7 @@ def grade_reasons(x, side, minors, seed):
         else:
             out.append(pk("close", seed + "1", f"As players, {S} and {L} are close.",
                             f"On the field, {S} for {L} is close to even.",
-                            f"There isn't much to choose between {S} and {L}.",
+                            f"{S} and {L} are about equally good, so neither side wins on talent.",
                             f"{S} and {L} are similar players right now.",
                             f"Talent for talent, it's about a wash."))
     elif star is not None:
