@@ -1011,6 +1011,11 @@ def build(save, c, add):
         if head:
             add(score, a[0], head, body, a[3], a[4], a[5])
             stories[-1]["art"] = art["id"]
+    for a in month_articles(x, c):  # (the month's honors: the headlines News already has, one per league)
+        art = new(*a)
+        for s_ in stories:
+            if s_.get("kind") == "Players of the month":
+                s_["art"] = art["id"]
     for a, head, body, score, game in all_star_articles(x, c):
         art = new(*a)
         named = next((s_ for s_ in stories if s_.get("kind") == "All-Star Game"), None) if game else None
@@ -1030,6 +1035,108 @@ def build(save, c, add):
         unrepeat(a)
     arts.sort(key=lambda a: -a["day"])
     return arts
+
+
+def month_articles(x, c):
+    """The month's best, a story: each league's player and pitcher of the month (their month in full, their
+    season so far, how their club did), the runners-up, and the month's best and worst clubs"""
+    mo = c.get("month")
+    if not mo:
+        return []
+    mname = datetime.date(2000, mo["month"], 1).strftime("%B")
+    seed = f"{mo['year']}{mo['month']}pm"
+    P = lambda tag, *o: pick(seed + tag, *o)
+    recs = {x.org(t): r for t, r in (mo.get("records") or {}).items()}
+
+    def rec(t):
+        r = recs.get(x.org(t))
+        return f"{r[0]}-{r[1]}" if r else ""
+
+    def bat_line(d):
+        ab, h = d.get("ab", 0), d.get("h", 0)
+        pa = ab + d.get("bb", 0) + d.get("sf", 0)
+        avg, obp, slg = (h / ab if ab else 0), ((h + d.get("bb", 0)) / pa if pa else 0), (d.get("tb", 0) / ab if ab else 0)
+        bits = [f"{d.get('hr', 0)} HR", f"{d.get('rbi', 0)} RBI", f"{d.get('r', 0)} runs"]
+        if d.get("sb"):
+            bits.append(f"{d['sb']} steals")
+        return f"{N.rate3(avg)}/{N.rate3(obp)}/{N.rate3(slg)}", f"{h}-for-{ab}", listed(bits)
+
+    def pit_line(d):
+        outs = d.get("outs", 0)
+        era = 27 * d.get("er", 0) / outs if outs else 0
+        wl = f"{d.get('w', 0)}-{d.get('l', 0)}" if d.get("w") or d.get("l") else ""
+        return era, wl, ip(outs), d.get("so", 0), d.get("sv", 0)
+
+    blocks = [("p", P("i", f"The best of {mname}, league by league.", f"Who owned {mname}, and who was close behind.",
+                      f"{mname}'s top performers in each league, and the clubs that made the most of the month."))]
+    if mo.get("days") and mo["days"] < 12:
+        blocks[0] = ("p", blocks[0][1] + f" (A short month on the schedule: {N._num(mo['days'])} days of games.)")
+    heads, players, teams = [], [], []
+    for lgi, best in sorted(mo["leagues"].items()):
+        if "hitter" not in best:
+            continue
+        lg = ("American League", "National League")[lgi]
+        blocks.append(("h", lg))
+        won = []
+        hs = best.get("hitters") or []
+        if hs:
+            k, t, _, d = hs[0]
+            slash, hits, more = bat_line(d)
+            sl = x.short_line(k)
+            r_ = rec(t)
+            won.append((f"Player of the Month: {x.name(k)}, {x.club(t)}",
+                        P(f"h{lgi}", f"The {x.describe(k)} hit {slash} in {mname} ({hits}), with {more}.",
+                          f"He went {hits} in {mname}: {slash}, {more}.",
+                          f"The {x.describe(k)} put up {slash} in {mname}, {hits} with {more}.") +
+                           (f" He's at {sl} for the season." if sl else "") +
+                           (P(f"hr{lgi}", f" The {x.club(t)} went {r_} in the month.",
+                              f" His club went {r_} in {mname}.") if r_ else "")))
+            heads.append(x.name(k))
+            players.append(k)
+            teams.append(t)
+        ps = best.get("pitchers") or []
+        if ps:
+            k, t, _, d = ps[0]
+            era, wl, ip_, so, sv = pit_line(d)
+            sl = x.short_line(k)
+            what = (f"went {wl} with a {era:.2f} ERA" if wl else f"had a {era:.2f} ERA") + f" in {ip_} innings, with {so} strikeouts" + \
+                (f" and {sv} saves" if sv else "")
+            won.append((f"Pitcher of the Month: {x.name(k)}, {x.club(t)}",
+                        P(f"p{lgi}", f"The {x.describe(k)} {what}.", f"He {what} in {mname}.",
+                          f"In {mname} he {what}.") + (f" His season: {sl}." if sl else "")))
+            players.append(k)
+            teams.append(t)
+        if won:
+            blocks.append(("ol", won))
+        rest = []
+        for k, t, _, d in hs[1:3]:
+            slash, hits, more = bat_line(d)
+            rest.append(f"{x.name(k)} ({x.club(t)}): {slash}, {d.get('hr', 0)} HR, {d.get('rbi', 0)} RBI")
+        for k, t, _, d in ps[1:3]:
+            era, wl, ip_, so, sv = pit_line(d)
+            rest.append(f"{x.name(k)} ({x.club(t)}): " + (f"{wl}, " if wl else "") + f"{era:.2f} ERA in {ip_} IP" +
+                        (f", {sv} saves" if sv else ""))
+        if rest:
+            blocks.append(("p", P(f"r{lgi}", "Also in the running:", "Close behind:", "The runners-up:")))
+            blocks.append(("ul", rest))
+    if recs:
+        ranked = sorted(((r[0] / max(1, r[0] + r[1]), r[0], t) for t, r in recs.items() if r[0] + r[1] >= 5), reverse=True)
+        if len(ranked) >= 4:
+            hot = [t for *_, t in ranked[:2]]
+            cold = [t for *_, t in ranked[-2:]][::-1]
+            blocks.append(("h", "The clubs"))
+            blocks.append(("p", P("c", f"The month's best: the {x.club(hot[0])} ({rec(hot[0])}) and the {x.club(hot[1])} "
+                                       f"({rec(hot[1])}). The worst: the {x.club(cold[0])} ({rec(cold[0])}) and the "
+                                       f"{x.club(cold[1])} ({rec(cold[1])}).",
+                                  f"No club had a better {mname} than the {x.club(hot[0])}, {rec(hot[0])}; the "
+                                  f"{x.club(hot[1])} were next at {rec(hot[1])}. At the other end, the "
+                                  f"{x.club(cold[0])} went {rec(cold[0])} and the {x.club(cold[1])} {rec(cold[1])}.")))
+    if not heads:
+        return []
+    head = f"{listed(heads)}: {mname}'s best" if len(heads) > 1 else f"{heads[0]} leads {mname}'s best"
+    dek = P("d", f"The players and pitchers of the month in each league, and the runners-up.",
+            f"Who ruled {mname}, in each league.")
+    return [("Players of the month", head, dek, c["today"], teams, players, blocks)]
 
 
 # (sentences that two players in one story can both get: said again, another way)

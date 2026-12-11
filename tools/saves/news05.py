@@ -1730,7 +1730,7 @@ def players_of_week(save, db, stats):
     """The best hitter and pitcher in each league over about a week: since the backup nearest seven days before the
     newest game (save["week"], 3 to 14 days: with_backups; else the previous edition, save["prev"], when it's in that
     range), from this season's lines then and now: dict(since (a date), days, leagues {0/1: dict(hitter (key, team,
-    line), pitcher (key, team, line))}) or None. Hitters: OPS with 3 plate appearances a team game (12 at least);
+    line), pitcher (key, team, line))}) or None. Hitters: runs created, with 3 plate appearances a team game (12 at least);
     pitchers: runs saved against a 4.30 ERA, 2 outs a team game (12 at least)."""
     prev = save.get("week") or save.get("prev")
     if not prev or not stats or stats.get("last_season") or stats.get("final"):
@@ -1755,7 +1755,8 @@ def players_of_week(save, db, stats):
 
 def best_between(then, stats, db, team_games, pa_a_game=3, outs_a_game=2):
     """each league's best hitter and pitcher from one set of season lines to a later one: {0/1: dict(hitter (key,
-    team, line), pitcher (...))} (players_of_week, players_of_month)"""
+    team, line), pitcher (...), hitters / pitchers: the top three, (key, team, line, numbers))} (players_of_week,
+    players_of_month). Hitters by runs created, pitchers by runs saved against a 4.30 ERA"""
     out = {0: {}, 1: {}}
     for side in ("bat", "pit"):
         best = {}
@@ -1771,7 +1772,8 @@ def best_between(then, stats, db, team_games, pa_a_game=3, outs_a_game=2):
                 pa = d["ab"] + d["bb"] + d.get("sf", 0)
                 if pa < max(12, pa_a_game * tg) or not d["ab"]:
                     continue
-                score = (d["h"] + d["bb"]) / pa + d["tb"] / d["ab"]
+                # (runs created: on base times bases, so a big month in a full share of at-bats beats a hot few)
+                score = (d["h"] + d["bb"]) * d["tb"] / pa
                 line = f"{d['h']}-for-{d['ab']}, {d['hr']} HR, {d['rbi']} RBI"
             else:
                 if d["outs"] < max(12, outs_a_game * tg):
@@ -1780,10 +1782,12 @@ def best_between(then, stats, db, team_games, pa_a_game=3, outs_a_game=2):
                 line = (f"{d['w']}-{d['l']}, " if d["w"] or d["l"] else "") + \
                     f"{d['outs'] // 3}.{d['outs'] % 3} IP, {d['er']} ER, {d['so']} K" + \
                     (f", {d['sv']} saves" if d["sv"] else "")
-            if lgi not in best or score > best[lgi][0]:
-                best[lgi] = (score, k, x.team, line)
-        for lgi, (_, k, t, line) in best.items():
+            best.setdefault(lgi, []).append((score, k, x.team, line, dict(d)))
+        for lgi, rows in best.items():
+            rows.sort(key=lambda r: -r[0])
+            _, k, t, line, _ = rows[0]
             out[lgi]["hitter" if side == "bat" else "pitcher"] = (k, t, line)
+            out[lgi]["hitters" if side == "bat" else "pitchers"] = [(k_, t_, l_, d_) for _, k_, t_, l_, d_ in rows[:3]]
     return out
 
 
@@ -1821,10 +1825,13 @@ def players_of_month(save, db, stats):
     in_month = [d for d in played if (day(d).year, day(d).month) == prev_m]
     if not in_month or months[key]["day"] < in_month[-1]:
         return None
-    before_m = (prev_m[0], prev_m[1] - 1) if prev_m[1] > 1 else (prev_m[0] - 1, 12)
-    bkey = f"{before_m[0]}-{before_m[1]:02d}"
-    earlier = [d for d in played if (day(d).year, day(d).month) == before_m]
-    if earlier:
+    # (from the last month before it that had games: a short season's schedule can skip a month, and a month with
+    # no games isn't the season's start)
+    earlier = [d for d in played if d < in_month[0] and day(d).year == prev_m[0]]
+    before_m = (day(earlier[-1]).year, day(earlier[-1]).month) if earlier else None
+    bkey = f"{before_m[0]}-{before_m[1]:02d}" if before_m else None
+    if before_m:
+        earlier = [d for d in earlier if (day(d).year, day(d).month) == before_m]
         if bkey not in months or months[bkey]["day"] < earlier[-1]:
             return None
         then = _snap_stats(months[bkey])
@@ -1838,7 +1845,18 @@ def players_of_month(save, db, stats):
     out = best_between(then, _snap_stats(months[key]), db, team_games)
     if not any(out.values()):
         return None
-    return dict(month=prev_m[1], year=prev_m[0], leagues=out)
+    # (each club's record in the month, the majors only)
+    records = collections.defaultdict(lambda: [0, 0])
+    big = set(db.franchises)
+    for g in save["games"]:
+        if g["played"] and (day(g["day"]).year, day(g["day"]).month) == prev_m and g["home"] in big and \
+                g["away"] in big and g["hr"] != g["ar"]:
+            w, l_ = (g["home"], g["away"]) if g["hr"] > g["ar"] else (g["away"], g["home"])
+            records[w][0] += 1
+            records[l_][1] += 1
+    return dict(month=prev_m[1], year=prev_m[0], leagues=out, records=dict(records),
+                days=len({g["day"] for g in save["games"] if g["played"] and g["home"] in big and
+                          (day(g["day"]).year, day(g["day"]).month) == prev_m}))
 
 
 def read_ledger(root, save):
@@ -4232,7 +4250,7 @@ def build(save, db):
         db=db, stats=stats, rec=rec, leader_gb=leader_gb, wildcard=wildcard, today=today, postseason=postseason,
         series_all=series_all, race=race, off=off, user=save["user"], days=days, stories=stories,
         norms=archived_norms(save, db), playoff_clubs=in_playoffs, box=save.get("box") or {}, odds=odds,
-        awards=award_races, all_star=all_star, deadline=watch)
+        awards=award_races, all_star=all_star, deadline=watch, month=month)
     articles = articles05.build(save, actx, add)
     try:
         machine = articles05.trade_machine(actx["ctx"], actx)
