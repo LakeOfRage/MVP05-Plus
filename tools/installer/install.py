@@ -2313,12 +2313,18 @@ def default_choice(choices):
     return next((v for k, v in choices.items() if k.startswith("MVP 05 Default")), list(choices.values())[0])
 
 
-def tweak_controls(parent, items, saved, tk, ttk, row=0, width=58, about=None):
+def tweak_controls(parent, items, saved, tk, ttk, row=0, width=58, about=None, on_change=None):
     """The controls for a list of TWEAKS items, from row on in parent's grid: checkboxes, or a title, an
     explanation and a dropdown. With about (a function taking a title and a text), a dropdown is one row, its title
     beside it, and its explanation goes to about when the pointer or the keyboard is on it. Returns (values, load,
-    next row): values() gives {key: value} to save, load(saved) sets them again from the settings."""
+    next row): values() gives {key: value} to save, load(saved) sets them again from the settings. on_change() is
+    called when the person changes one (not when load sets them), to save it there and then."""
     controls = []  # (key, var, choices or None)
+    loading = [False]
+
+    def changed(*_):
+        if on_change and not loading[0]:
+            on_change()
     r = row
     for key, title, text, choices in items:
         if choices is not None and about:
@@ -2349,7 +2355,17 @@ def tweak_controls(parent, items, saved, tk, ttk, row=0, width=58, about=None):
         r += 3
         controls.append((key, var, (dict(choices), box)))
 
+    for _, var, _c in controls:
+        var.trace_add("write", changed)
+
     def load(saved):
+        loading[0] = True
+        try:
+            _load(saved)
+        finally:
+            loading[0] = False
+
+    def _load(saved):
         for key, var, c in controls:
             if c is None:
                 var.set(saved.get(key, CHECK_DEFAULTS.get(key, False)) is True)
@@ -2373,15 +2389,28 @@ def tweak_controls(parent, items, saved, tk, ttk, row=0, width=58, about=None):
     return values, load, r
 
 
+def write_settings(root, changes, note, done="Saved. Restart the game if it's running."):
+    """Settings save as they're changed (no Save button to forget): write them, and say so, or why not."""
+    import settings as ST
+    try:
+        ST.write(root, changes)
+    except OSError as e:
+        note.configure(text=f"Couldn't save the settings: {e}", foreground="#a33")
+        return False
+    note.configure(text=done, foreground="#1a7f37")
+    return True
+
+
 def adjustments_tool(group, heading, about):
     """A Tools page for one TWEAKS group, short enough to fit the Launcher: one row a setting, one place under them
-    that explains the setting the pointer is on, then Save and Defaults. Used at the game's next start."""
+    that explains the setting the pointer is on, then Defaults. Saved as they're changed; used at the game's next start."""
     def build(frm, root, tk, ttk):
         import settings as ST
         frm.columnconfigure(0, weight=1)
         ttk.Label(frm, text=heading, font=("Segoe UI", 10, "bold")).grid(row=0, column=0, sticky="w")
         ttk.Label(frm, foreground="#666", wraplength=600, justify="left", text=about + (
-            " The game uses them the next time it starts.")).grid(row=1, column=0, sticky="w", pady=(2, 8))
+            " Changes save as you make them; the game uses them the next time it starts.")).grid(
+            row=1, column=0, sticky="w", pady=(2, 8))
         rows = ttk.Frame(frm)
         rows.grid(row=2, column=0, sticky="w")
         ttk.Separator(frm, orient="horizontal").grid(row=3, column=0, sticky="we", pady=(8, 6))
@@ -2396,10 +2425,8 @@ def adjustments_tool(group, heading, about):
         why.grid(row=0, column=0, sticky="nw")
         bar = ttk.Frame(frm)
         bar.grid(row=6, column=0, sticky="we", pady=(8, 0))
-        save_b = ttk.Button(bar, text="Save")
-        save_b.pack(side="right")
         default_b = ttk.Button(bar, text="MVP 05 Default")
-        default_b.pack(side="right", padx=6)
+        default_b.pack(side="right")
         note = ttk.Label(bar, text="")
         note.pack(side="left")
 
@@ -2407,26 +2434,22 @@ def adjustments_tool(group, heading, about):
             what.configure(text=title or "")
             why.configure(text=text or "Point at a setting to see what it does and what the game does by default.")
 
-        values, load, _ = tweak_controls(rows, TWEAKS[group], ST.read(root), tk, ttk, width=56, about=explain)
+        values, load, _ = tweak_controls(rows, TWEAKS[group], ST.read(root), tk, ttk, width=56, about=explain,
+                                         on_change=lambda: write_settings(root, values(), note))
         explain()
-
-        def save():
-            ST.write(root, values())
-            note.configure(text="Saved. Restart the game if it's running.", foreground="#1a7f37")
 
         def defaults():
             load({})
-            save()
-            note.configure(text="Back to MVP 05 Default.", foreground="#1a7f37")
+            write_settings(root, values(), note, "Back to MVP 05 Default. Restart the game if it's running.")
 
-        save_b.configure(command=save)
         default_b.configure(command=defaults)
         return lambda: (load(ST.read(root)), note.configure(text=""), explain())
     return build
 
 
 def tweaks_window(parent, root, tk, ttk, group="Graphics"):
-    """Graphics or Audio (TWEAKS[group]), a window from the Settings tab. Used at the game's next start."""
+    """Graphics or Audio (TWEAKS[group]), a window from the Settings tab. Saved as they're changed; used at the game's
+    next start."""
     import settings as ST
     w = parent.winfo_toplevel()
     for c in w.winfo_children():  # one of each at a time
@@ -2443,39 +2466,34 @@ def tweaks_window(parent, root, tk, ttk, group="Graphics"):
     ttk.Label(f, text=group, font=("Segoe UI", 10, "bold")).grid(row=0, column=0, columnspan=3,
                                                                                 sticky="w")
     ttk.Label(f, foreground="#666", wraplength=540, justify="left", text=(
-        "Built into MVP05-Plus; your game files stay as they are. Changes take effect the next time the game "
-        "starts.")).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, 8))
-    values, load, r = tweak_controls(f, TWEAKS[group], ST.read(root), tk, ttk, row=2)
+        "Built into MVP05-Plus; your game files stay as they are. Changes save as you make them and take effect the "
+        "next time the game starts.")).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, 8))
     note = ttk.Label(f, text="", wraplength=540, justify="left")
+    values, load, r = tweak_controls(f, TWEAKS[group], ST.read(root), tk, ttk, row=2,
+                                     on_change=lambda: write_settings(root, values(), note))
     note.grid(row=r + 1, column=0, columnspan=3, sticky="w", pady=(6, 0))
-
-    def save():
-        ST.write(root, values())
-        note.configure(text="Saved. Restart the game if it's running.", foreground="#1a7f37")
 
     def defaults():
         load({})
-        save()
-        note.configure(text="Back to MVP 05 Default. Restart the game if it's running.", foreground="#1a7f37")
+        write_settings(root, values(), note, "Back to MVP 05 Default. Restart the game if it's running.")
 
     bar = ttk.Frame(f)
     bar.grid(row=r, column=0, columnspan=3, sticky="we", pady=(12, 0))
     ttk.Button(bar, text="Close", command=win.destroy).pack(side="right")
-    ttk.Button(bar, text="Save", command=save).pack(side="right", padx=6)
     ttk.Button(bar, text="MVP 05 Default", command=defaults).pack(side="left")
     centre(win)
 
 
 def settings_tab(tabs, root, tk, ttk):
-    """Display options in mvp05-settings.toml: the game reads them when it starts."""
+    """Display options in mvp05-settings.toml, saved as they're changed: the game reads them when it starts."""
     import settings as ST
 
     frm = ttk.Frame(tabs, padding=12)
     tabs.add(frm, text="Settings")
     ttk.Label(frm, text="Display", font=("Segoe UI", 10, "bold")).grid(row=0, column=0, columnspan=3, sticky="w")
     ttk.Label(frm, foreground="#666", wraplength=600, justify="left", text=(
-        "Saved in mvp05-settings.toml beside the game. Changes take effect the next time the game starts.")).grid(
-        row=1, column=0, columnspan=3, sticky="w", pady=(0, 6))
+        "Changes save as you make them, in mvp05-settings.toml beside the game, and take effect the next time the "
+        "game starts.")).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, 6))
     mode = tk.StringVar()
     aspect = tk.StringVar()
     res = tk.StringVar()
@@ -2521,7 +2539,7 @@ def settings_tab(tabs, root, tk, ttk):
                     variable=low_latency).grid(row=10, column=0, columnspan=3, sticky="w")
     ttk.Checkbutton(frm, text="TV 480p (fullscreen 480p, black bars at the sides, as a console)",
                     variable=tv480).grid(row=11, column=0, columnspan=3, sticky="w")
-    # (Unlock everything isn't on this tab: it's in the settings file, unlock_all, and left as it is by Save)
+    # (Unlock everything isn't on this tab: it's in the settings file, unlock_all, and left as it is here)
     note = ttk.Label(frm, text="", wraplength=560, justify="left")
     note.grid(row=13, column=0, columnspan=3, sticky="w", pady=(6, 0))
     # the line under the buttons takes room only while it says something (the tab is no taller than it needs)
@@ -2555,6 +2573,7 @@ def settings_tab(tabs, root, tk, ttk):
         return w * 2 >= h * 3
 
     wide_720 = [True]  # 720p mode as it was in 16:9, for switching back
+    warn = [""]  # (a note shape_changed has for the person, said with "Saved")
 
     def shape_changed(_=None):
         narrow = aspect.get() == NARROW
@@ -2571,16 +2590,20 @@ def settings_tab(tabs, root, tk, ttk):
             x720.set(wide_720[0])
         x720_box.configure(state="disabled" if narrow else "normal")
         if narrow and mode.get() == "Fullscreen":
+            warn[0] = ("4:3 plays with black bars at the sides. Display mode is now Borderless: fullscreen would "
+                       "switch your screen to a 4:3 mode, which many screens stretch. ")
             mode.set("Borderless")
-            note.configure(text="4:3 plays with black bars at the sides. Display mode is now Borderless: fullscreen "
-                                "would switch your screen to a 4:3 mode, which many screens stretch.",
-                           foreground="#8a5a00")
-        elif not narrow:
-            note.configure(text="")
 
     rows[1][1].bind("<<ComboboxSelected>>", shape_changed)
 
     def load():
+        loading[0] = True
+        try:
+            _load()
+        finally:
+            loading[0] = False
+
+    def _load():
         s = dict(ST.DEFAULTS)
         s.update(ST.read(root))
         mode.set(str(s["display_mode"]).capitalize())
@@ -2603,38 +2626,68 @@ def settings_tab(tabs, root, tk, ttk):
         wide_720[0] = bool(s["xbox_720p"]) if aspect.get() == WIDE else True
         x720.set(wide_720[0] if aspect.get() == WIDE else False)
 
-    def save():
+    def save(quiet=False):
+        """quiet: while typing a resolution or a scale, say nothing of one that isn't finished yet"""
+        pending[0] = None
         r = parse_res(res.get())
         try:
             sc = int(scale.get())
             assert r is not None and 10 <= sc <= 400
         except (ValueError, AssertionError):
-            note.configure(text="The resolution is width x height (like 1920 x 1080), and the render scale a "
+            if quiet:
+                bad[0] = True
+                return
+            note.configure(text="Not saved: the resolution is width x height (like 1920 x 1080), and the render scale a "
                                 "percentage (100 is the resolution itself).", foreground="#a33")
             return
         w, h = r
         if is_wide(w, h) != (aspect.get() == WIDE):
-            note.configure(text=f"{w} x {h} is {'widescreen' if is_wide(w, h) else '4:3'}: pick that aspect ratio, or "
+            if quiet:
+                bad[0] = True
+                return
+            note.configure(text=f"Not saved: {w} x {h} is {'widescreen' if is_wide(w, h) else '4:3'}: pick that aspect ratio, or "
                                 f"another resolution.", foreground="#a33")
             return
         try:
             fp = fps_names[fps.get()] if fps.get() in fps_names else int(fps.get())
             an = aniso_names[aniso.get()] if aniso.get() in aniso_names else int(aniso.get().rstrip("x"))
         except ValueError:  # typed into the settings file by hand, and not a number
-            note.configure(text="Pick a frame rate cap and a texture filtering level from their lists.",
+            note.configure(text="Not saved: pick a frame rate cap and a texture filtering level from their lists.",
                            foreground="#a33")
             return
-        ST.write(root, {"display_mode": mode.get().lower(), "width": w, "height": h, "render_percent": sc,
-                        "fps_cap": fp, "vsync": vsync.get(), "low_latency": low_latency.get(),
-                        "anisotropic_filtering": an,
-                        "xbox_720p": x720.get(), "tv_480p": tv480.get()})
-        note.configure(text="Saved. Restart the game if it's running.", foreground="#1a7f37")
+        said, warn[0], bad[0] = warn[0], "", False
+        write_settings(root, {"display_mode": mode.get().lower(), "width": w, "height": h, "render_percent": sc,
+                              "fps_cap": fp, "vsync": vsync.get(), "low_latency": low_latency.get(),
+                              "anisotropic_filtering": an, "xbox_720p": x720.get(), "tv_480p": tv480.get()},
+                       note, said + "Saved. Restart the game if it's running.")
+        if said:
+            note.configure(foreground="#8a5a00")
 
     def defaults():
-        ST.write(root, dict(ST.DEFAULTS))
-        load()
-        note.configure(text="Back to the defaults (fullscreen at your desktop's resolution). Restart the game if it's running.",
-                       foreground="#1a7f37")
+        if write_settings(root, dict(ST.DEFAULTS), note, "Back to the defaults (fullscreen at your desktop's "
+                                                         "resolution). Restart the game if it's running."):
+            load()
+
+    # saved as they're changed: a pick or a tick at once (after shape_changed has had its say), typing once it stops
+    loading = [False]
+    pending = [None]
+    bad = [False]  # (typed, and not right yet: said when the person leaves the box)
+
+    def changed(*_, typing=False):
+        if loading[0]:
+            return
+        if pending[0]:
+            frm.after_cancel(pending[0])
+        pending[0] = frm.after(700 if typing else 1, lambda: save(quiet=typing))
+
+    for v in (mode, aspect, fps, aniso, vsync, low_latency, x720, tv480):
+        v.trace_add("write", changed)
+    for v in (res, scale):
+        v.trace_add("write", lambda *_: changed(typing=True))
+    for wdg in (res_box, rows[3][1]):  # (leaving the box, or Enter: said now, even if it isn't right)
+        wdg.bind("<FocusOut>", lambda _: (pending[0] or bad[0]) and changed(), add="+")
+        wdg.bind("<Return>", lambda _: changed(), add="+")
+    res_box.bind("<<ComboboxSelected>>", lambda _: changed(), add="+")
 
     # desktop shortcuts, only when asked for
     import shortcuts as SC
@@ -2737,8 +2790,7 @@ def settings_tab(tabs, root, tk, ttk):
 
     bar = ttk.Frame(frm)
     bar.grid(row=12, column=0, columnspan=3, sticky="we", pady=(8, 0))
-    ttk.Button(bar, text="Save", command=save).pack(side="right")
-    ttk.Button(bar, text="Defaults", command=defaults).pack(side="right", padx=6)
+    ttk.Button(bar, text="Defaults", command=defaults).pack(side="right")
     ttk.Button(bar, text="Open the settings file", command=lambda: os.startfile(os.path.join(root, ST.FILE))
                if os.name == "nt" else None).pack(side="left")
     ttk.Button(bar, text="Graphics...", command=lambda: tweaks_window(frm, root, tk, ttk, "Graphics")).pack(

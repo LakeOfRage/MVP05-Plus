@@ -1,0 +1,176 @@
+"""Settings save as they're changed (there's no Save button to forget): the Settings tab, a Graphics window and a
+Tools page, built with stand-in widgets whose variables call their traces, in an empty game folder.
+python tests/test_settings_autosave.py <tools/installer>"""
+import os
+import sys
+import tempfile
+from unittest.mock import MagicMock
+
+
+class Var:
+    def __init__(self, master=None, value=None, name=None):
+        self.v, self.traces = value, []
+
+    def get(self):
+        return "" if self.v is None else self.v
+
+    def set(self, v):
+        self.v = v
+        for f in list(self.traces):
+            f("", "", "write")
+
+    def trace_add(self, mode, f):
+        self.traces.append(f)
+
+
+class BoolVar(Var):
+    def get(self):
+        return bool(self.v)
+
+
+class Note:
+    """a label: what it says"""
+    def __init__(self, *a, **kw):
+        self.kw = dict(kw)
+
+    def configure(self, **kw):
+        self.kw.update(kw)
+
+    def cget(self, k):
+        return self.kw.get(k, "")
+
+    def __getattr__(self, n):
+        return MagicMock()
+
+
+class Frame:
+    def __init__(self, *a, **kw):
+        pass
+
+    def __getattr__(self, n):
+        return MagicMock()
+
+    def after(self, ms, f):  # (run when the test says: time passing)
+        later.append(f)
+        return len(later)
+
+    def after_cancel(self, i):
+        later[i - 1] = None
+
+
+later = []
+
+
+def tick():
+    while any(later):
+        fs, later[:] = list(later), []
+        for f in fs:
+            if f:
+                f()
+
+
+labels = []
+
+
+def label(*a, **kw):
+    n = Note(*a, **kw)
+    labels.append(n)
+    return n
+
+
+tk = MagicMock()
+tk.StringVar, tk.BooleanVar, tk.IntVar = Var, BoolVar, Var
+tk.ttk.Label = label
+tk.ttk.Frame = Frame
+buttons = []
+tk.ttk.Button = lambda *a, **kw: buttons.append(kw) or MagicMock()
+for n in ("ttk", "filedialog", "messagebox", "font", "simpledialog"):
+    sys.modules["tkinter." + n] = getattr(tk, n)
+sys.modules["tkinter"] = tk
+here = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..")
+sys.path[:0] = [here, os.path.join(here, "..", "saves")]
+import install  # noqa: E402
+import settings as ST  # noqa: E402
+
+install.updates_section = lambda *a, **k: None
+install.centre = lambda *a, **k: None
+root = tempfile.mkdtemp()
+fails = []
+
+
+def check(what, ok):
+    print(("ok   " if ok else "FAIL ") + what)
+    ok or fails.append(what)
+
+
+def said():
+    return " | ".join(str(n.cget("text")) for n in labels if "Saved" in str(n.cget("text"))
+                      or "Not saved" in str(n.cget("text")) or "Back to" in str(n.cget("text")))
+
+
+# --- the Settings tab
+vars_made = []
+real_var, real_bool = tk.StringVar, tk.BooleanVar
+tk.StringVar = lambda *a, **k: vars_made.append(real_var()) or vars_made[-1]
+tk.BooleanVar = lambda *a, **k: vars_made.append(real_bool()) or vars_made[-1]
+install.settings_tab(MagicMock(), root, tk, tk.ttk)
+tick()
+check("the Settings tab has no Save button", not any(b.get("text") == "Save" for b in buttons))
+check("opening it writes nothing", not os.path.exists(os.path.join(root, ST.FILE)))
+mode, aspect, res, scale, fps, aniso, vsync = vars_made[:7]
+vsync.set(not vsync.get())
+tick()
+check("ticking VSync saves it", ST.read(root).get("vsync") == vsync.get())
+mode.set("Windowed")
+tick()
+check("picking a display mode saves it", ST.read(root).get("display_mode") == "windowed")
+res.set("1600 x 9")  # (typing: not finished)
+tick()
+check("a half-typed resolution isn't saved, and nothing is said", ST.read(root).get("height") != 9
+      and "Not saved" not in said())
+res.set("1600 x 900")
+tick()
+check("a typed resolution saves", (ST.read(root).get("width"), ST.read(root).get("height")) == (1600, 900))
+res.set("abc")
+tick()
+check("a wrong one is said only after the person leaves the box (Enter here)", "Not saved" not in said())
+install_note = [n for n in labels if n.kw.get("wraplength") == 560][0]
+# (leaving the box: the bound FocusOut handler)
+binds = [c for c in tk.ttk.Combobox.return_value.bind.call_args_list if c.args[0] == "<FocusOut>"]
+binds[0].args[1](None)
+tick()
+check("leaving it says why it isn't saved", "Not saved" in str(install_note.cget("text")))
+res.set("1920 x 1080")
+mode.set("Fullscreen")
+tick()
+aspect.set("Standard (4:3)")  # (shape_changed is bound to the box, run it as the box would)
+for c in tk.ttk.Combobox.return_value.bind.call_args_list:
+    if c.args[0] == "<<ComboboxSelected>>":
+        try:
+            c.args[1](None)
+        except TypeError:
+            pass
+tick()
+s = ST.read(root)
+check("switching to 4:3 saves a 4:3 resolution, and says why the mode changed",
+      s.get("width", 0) * 3 < s.get("height", 0) * 4 + 1 and s.get("display_mode") == "borderless" and
+      "Saved" in str(install_note.cget("text")) and "Borderless" in str(install_note.cget("text")))
+
+# --- a Graphics window
+labels.clear()
+buttons.clear()
+before = dict(ST.read(root))
+install.tweaks_window(MagicMock(), root, tk, tk.ttk, "Graphics")
+check("the Graphics window has no Save button", not any(b.get("text") == "Save" for b in buttons))
+check("opening it changes nothing", ST.read(root) == before)
+gv = [v for v in vars_made[7:]]
+box = [v for v in gv if isinstance(v, BoolVar)]
+if box:
+    box[-1].set(not box[-1].get())
+    check("a Graphics checkbox saves when ticked", "Saved" in said())
+default = [b for b in buttons if b.get("text") == "MVP 05 Default"][0]
+default["command"]()
+check("MVP 05 Default saves too", "Back to MVP 05 Default" in said())
+
+print("all good" if not fails else f"{len(fails)} failed")
+sys.exit(1 if fails else 0)

@@ -45,6 +45,9 @@ jobs:
       - name: Test that the Launcher window builds
         continue-on-error: true
         run: python tools/installer/tests/test_gui_builds.py tools/installer
+      - name: Settings save as they're changed
+        continue-on-error: true
+        run: python tools/installer/tests/test_settings_autosave.py tools/installer
       - name: Build MVP05-Plus-Launcher.exe
         run: >
           pyinstaller --onefile --windowed --name MVP05-Plus-Launcher
