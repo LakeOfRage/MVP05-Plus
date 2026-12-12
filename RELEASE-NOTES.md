@@ -6,6 +6,7 @@
 - **Players of the Month:** now its own story: each league's player and pitcher of the month with their month in full and their season so far, the runners-up, and the month's best and worst clubs. Fixed: in a short season whose schedule skips a month, the month after the gap was counted from the start of the season. Hitters are now ranked by runs created, so a big month beats a hot handful of at-bats (Players of the Week too).
 
 ## Launcher
+- **Save Editor, Position tab:** change a player's position and secondary position, like the game's Edit Player screen. Position players can move to any field position with any secondary (DH is a secondary only), and pitchers can switch between starter and reliever.
 - **Settings save automatically:** Display, Graphics, Audio and Dynasty Adjustments now save as soon as you change something, so there's no Save button to forget. A resolution you type saves once you stop typing.
 - **Low res pixels:** Sharp pixels is now called Low res pixels, since it was being turned on for a sharper picture when it does the opposite. It draws the game at the console's own low resolution (720 in Xbox 720p mode, otherwise 480) with blocky pixels. The Display settings now say when the render scale isn't being used because it's on, and the log shows the size the game is drawn at.
 

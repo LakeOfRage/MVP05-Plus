@@ -4649,8 +4649,8 @@ def payroll_tool(frm, root, tk, ttk, shared=None):
 
 
 def save_editor_tool(frm, root, tk, ttk):
-    """Save Editor (editor05.py): in a dynasty save, with the game closed, a pitcher's pitching, a player's ratings or
-    contract changed, or a retired player brought back as a free agent from an earlier copy of the save; and in a
+    """Save Editor (editor05.py): in a dynasty save, with the game closed, a pitcher's pitching, a player's ratings,
+    positions or contract changed, or a retired player brought back as a free agent from an earlier copy of the save; and in a
     dynasty or owner mode save the payroll budget (payroll_tool) and the team you control (team_changer_tool). Each
     change backs the save up first."""
     import editor05 as E
@@ -4852,6 +4852,69 @@ def save_editor_tool(frm, root, tk, ttk):
     alist.bind("<<ListboxSelect>>", ashow)
     alist.bind("<<Cleared>>", lambda _: asave.configure(state="disabled"))
     asave.configure(command=asave_go)
+
+    # ---- positions -------------------------------------------------------------------------------------------
+    of = ttk.Frame(book, padding=10)
+    book.add(of, text="Position")
+    of.columnconfigure(1, weight=1)
+    olist, ofound, ochosen, _ = finder(of, "Player", lambda e, k: True)
+    ogrid = ttk.Frame(of)
+    ogrid.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
+    opos, osec = tk.StringVar(), tk.StringVar()
+    ttk.Label(ogrid, text="Position").grid(row=0, column=0, sticky="w", padx=4)
+    opos_box = ttk.Combobox(ogrid, textvariable=opos, state="readonly", width=18)
+    opos_box.grid(row=0, column=1, pady=1, sticky="w")
+    ttk.Label(ogrid, text="Secondary").grid(row=1, column=0, sticky="w", padx=4)
+    osec_box = ttk.Combobox(ogrid, textvariable=osec, state="readonly", width=30)
+    osec_box.grid(row=1, column=1, pady=1, sticky="w")
+    NONE = "None"
+    ttk.Label(of, foreground="#666", wraplength=540, justify="left", text=(
+        "The two positions on the game's Edit Player screen. A position player can move to any field position, with "
+        "a secondary one (DH is a secondary only); a pitcher can switch between starter and reliever. His ratings "
+        "stay as they are. To change who starts where, use the game's lineups.")).grid(
+        row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
+    obar = ttk.Frame(of)
+    obar.grid(row=4, column=0, columnspan=2, sticky="we", pady=(8, 0))
+    osave = ttk.Button(obar, text="Save position", state="disabled")
+    osave.pack(side="right")
+
+    def oshow(*_):
+        k = ochosen()
+        if k is None:
+            return
+        try:
+            p, s = editor().positions(k)
+        except Exception as ex:
+            return say(f"Can't read that save: {ex}", "#a33")
+        st["ok"] = k
+        pitcher = p in E.PITCHER
+        opos_box.configure(values=[E.PRIMARY[c] for c in (E.PITCHER if pitcher else range(1, 9))])
+        opos.set(E.PRIMARY[p])
+        osec_box.configure(values=[] if pitcher else [NONE] + list(E.SECONDARY.values()),
+                           state="disabled" if pitcher else "readonly")
+        osec.set("(the other role)" if pitcher else E.SECONDARY.get(s, NONE) if s else NONE)
+        osave.configure(state="normal")
+
+    def osave_go():
+        code = lambda names, v: next(c for c, n in names.items() if n == v)
+        try:
+            e = editor()
+            k = st["ok"]
+            p = code(E.PRIMARY, opos.get())
+            s = None if p in E.PITCHER or osec.get() == NONE else code(E.SECONDARY, osec.get())
+            e.set_positions(k, p, s)
+            e.write(root, "Dynasty Save Editor - position")
+        except StopIteration:
+            return say("Nothing was changed: pick a position from the list.", "#a33")
+        except Exception as ex:
+            return say(f"Nothing was changed: {ex}.", "#a33")
+        load_saves()
+        oshow()
+        say(f"Saved {e.name(k)}'s position. The old save is in Saves > Backups.", "#1a7f37")
+
+    olist.bind("<<ListboxSelect>>", oshow)
+    olist.bind("<<Cleared>>", lambda _: osave.configure(state="disabled"))
+    osave.configure(command=osave_go)
 
     # ---- contracts -------------------------------------------------------------------------------------------
     cf = ttk.Frame(book, padding=10)

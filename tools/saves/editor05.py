@@ -19,6 +19,9 @@
   Editor.ratings(key) / set_ratings(key, **values)
                                         his hitting ratings (contact and power against left- and right-handers, 0-100),
                                         speed (0-100) and fielding and running ratings (0-100 as the game shows them)
+  Editor.positions(key) / set_positions(key, primary, secondary)
+                                        his position and his secondary one, as the codes PRIMARY and SECONDARY name;
+                                        a hitter stays a hitter and a pitcher a pitcher (a starter or a reliever)
   Editor.set_pitching(key, stamina, control, velocity)
                                         a pitcher's stamina and his fastball's control and velocity (0-100)
   Editor.write(root, why)               the changed save signed and written, backed up first (Saves > Backups); the
@@ -71,6 +74,16 @@ RATING_NAMES = dict(contact_l="Contact vs LHP", power_l="Power vs LHP", contact_
                     power_r="Power vs RHP", speed="Speed", fielding="Fielding", range="Range",
                     arm="Throwing strength", accuracy="Throwing accuracy", durability="Durability",
                     stealing="Stealing aggressiveness", baserunning="Baserunning")
+# his position and secondary position, the player info's two slots on the Edit Player screen: record fields f05 (bits
+# 341-344) and the low four bits of f06 (345-348). Checked in the 2009 Opening Day save: Sweeney 1B/DH, Pujols 1B/LF,
+# Figgins 2B/utility, Guillen RF/any outfield, Ortiz 1B/DH; Santana and Halladay 0, Farnsworth 10. No player's
+# position is DH (9): it's a secondary only. A hitter's secondary the same as his position is none; every pitcher's is
+# the other role (a starter's 10, a reliever's 0)
+PRIMARY = {1: "C", 2: "1B", 3: "2B", 4: "3B", 5: "SS", 6: "LF", 7: "CF", 8: "RF", 0: "Starting pitcher",
+           10: "Relief pitcher"}
+SECONDARY = {1: "C", 2: "1B", 3: "2B", 4: "3B", 5: "SS", 6: "LF", 7: "CF", 8: "RF", 9: "DH", 11: "Any outfield",
+             12: "Any infield", 13: "Utility (anywhere but catcher)"}
+PITCHER = (0, 10)
 MAX_PAY = 256 * 100_000  # (f18 is 8 bits: $100,000 to $25.6M)
 MAX_YEARS = 5  # (f19 has room for 7; the game's own deals run 1-5 years, and no save has shown more than 4 left)
 
@@ -462,6 +475,37 @@ class Editor:
         self._note(k, ratings=True)
         self.changed.append(f"{self.name(k)}: ratings changed")
 
+    def positions(self, k):
+        """(his position, his secondary position or None): codes as PRIMARY and SECONDARY have them (a pitcher's
+        secondary is None: it's always the other role)"""
+        f = _fields(_record(bytes(self.x), self._row(k))[1])
+        p, s = f["f05"], f["f06"] & 15
+        return p, (None if p in PITCHER or s == p else s)
+
+    def set_positions(self, k, primary, secondary=None):
+        """his position and secondary position (None: none); a pitcher's secondary is set to the other role"""
+        o, r = _record(bytes(self.x), self._row(k))
+        f = _fields(r)
+        was = f["f05"]
+        if primary not in PRIMARY:
+            raise EditError("pick a position from the list")
+        if (primary in PITCHER) != (was in PITCHER):
+            raise EditError(f"{self.name(k)} is a {'pitcher' if was in PITCHER else 'position player'}: a pitcher can "
+                            "switch between starter and reliever, and a position player between the field positions")
+        if primary in PITCHER:
+            sec = 10 - primary
+        elif secondary is None or secondary == primary:
+            sec = primary
+        elif secondary in SECONDARY:
+            sec = secondary
+        else:
+            raise EditError("pick a secondary position from the list")
+        _set_fields(r, f05=primary, f06=(f["f06"] & ~15) | sec)
+        self.x[o:o + 60] = bytes(r[36:] + r[:36])
+        self._note(k, position=[primary, sec])
+        both = PRIMARY[primary] + ("" if primary in PITCHER or sec == primary else f", {SECONDARY[sec]} second")
+        self.changed.append(f"{self.name(k)}: position set to {both}")
+
     def set_pitching(self, k, stamina, control, velocity):
         """his stamina and his fastball's control and velocity, 0-100 each (Greinke's stamina and control are 100).
         His current stamina goes with it: full stays full, and it's never left above the rating (Greinke's 100 over a
@@ -480,9 +524,10 @@ class Editor:
         self.changed.append(f"{self.name(k)}: stamina and fastball set")
 
     def note_edits(self, root):
-        """the edits into League News' ledger ("edits": {key: dict(day, contract [pay, years], ratings day)}), so it
-        reads a contract set here as one already running and leaves the ratings changed here out of its scouting
-        reports (a ledger with only these in it when League News has none yet)"""
+        """the edits into League News' ledger ("edits": {key: dict(day, contract [pay, years], ratings day, position
+        day)}), so it reads a contract set here as one already running, leaves the ratings changed here out of its
+        scouting reports and doesn't report a position set here as a move (a ledger with only these in it when League
+        News has none yet)"""
         eds = self.__dict__.get("edits")
         if not eds:
             return
@@ -499,6 +544,12 @@ class Editor:
                     e["contract"] = what["contract"]
                 if what.get("ratings"):
                     e["ratings"] = today
+                if "position" in what:  # (as League News last saw him: not a move the game made, no story)
+                    p, s = what["position"]
+                    e["position"] = today
+                    led.setdefault("positions", {})[str(k)] = p
+                    if p not in PITCHER:
+                        led.setdefault("seconds", {})[str(k)] = None if s == p else s
             N._write_ledger(led)
         except (OSError, ValueError, KeyError, TypeError):
             pass
