@@ -7,6 +7,7 @@
 
 ## Launcher
 - **Settings save automatically:** Display, Graphics, Audio and Dynasty Adjustments now save as soon as you change something, so there's no Save button to forget. A resolution you type saves once you stop typing.
+- **Sharp pixels:** the Display settings now say when the render scale isn't being used because Sharp pixels is on in Graphics. Sharp pixels draws the game at the console's own size (720 in Xbox 720p mode, otherwise 480), and the log now shows the size the game is drawn at.
 
 ## Updating
 *Settings → Updates*.

@@ -554,6 +554,7 @@ private:
     // Blit's pipeline
     ID3D12PipelineState* EnsureBlitPipeline(DXGI_FORMAT rtv, bool over = false);
     float WantScale() const;
+    void LogScale() const;
     D3D12_GRAPHICS_PIPELINE_STATE_DESC FullScreenPipelineDesc(ID3DBlob* vs, ID3DBlob* ps, DXGI_FORMAT rtv) const;
     // Init, in order, each callee right after its caller
     bool CreateDevice();
@@ -937,8 +938,16 @@ float D3D12Backend::WantScale() const {
     return g_sharp_pixels.load(std::memory_order_relaxed) ? 1.0f : app::RenderScale(guest_h_);
 }
 
+// the size the game is drawn at, in the log (and why, with sharp pixels: the render scale isn't used then)
+void D3D12Backend::LogScale() const {
+    bool sharp = g_sharp_pixels.load(std::memory_order_relaxed);
+    LOGR("render: %ux%u (%s)", uint32_t(guest_w_ * scale_ + 0.5f), uint32_t(guest_h_ * scale_ + 0.5f),
+         sharp ? "sharp pixels on: the console's own size, render scale not used" : "render scale");
+}
+
 void D3D12Backend::LoadSettings() {
     scale_ = WantScale();
+    LogScale();
     ext_ = g_extension.get();
     if (ext_) {
         ext_->Settings();
@@ -3254,7 +3263,9 @@ void D3D12Backend::ApplySettings() {
         Flush();
         for (auto& [key, tg] : targets_) (tg.depth ? free_dsv_ : free_rtv_).push_back(tg.view);
         targets_.clear();
+        bool changed = std::fabs(want - scale_) > 1e-4f;
         scale_ = want;
+        if (changed) LogScale();
         if (ext_) ext_->Reset(*this);
         bound_rt_ = bound_ds_ = nullptr;
     }

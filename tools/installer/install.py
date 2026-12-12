@@ -2205,8 +2205,9 @@ TWEAKS = {
         ("gamecube_camera", None, "GameCube view: the field about 10% closer, as the GameCube version shows it", None),
         ("gamecube_bars", None, "GameCube bars: thin black bars above and below, as on a GameCube "
                                 "(made for 480, 4:3)", None),
-        ("sharp_pixels", None, "Sharp pixels: drawn at 480 with each pixel shown crisp, as a GameCube in 480p on a "
-                               "TV (crisp text, stepped edges)", None),
+        ("sharp_pixels", None, "Sharp pixels: drawn at the console's own size (480, or 720 in Xbox 720p mode) with "
+                               "each pixel shown crisp, as a console on a TV (crisp text, stepped edges). The render "
+                               "scale isn't used while it's on", None),
         ("console_lighting", "Stadium lighting",
          "Each console version has its own stadium lighting. The GameCube's drops the Xbox's second key light at some "
          "parks; the PS2's is dimmer, with fewer dugout lights and lighter shadows. The GameCube's and the PS2's need "
@@ -2447,7 +2448,7 @@ def adjustments_tool(group, heading, about):
     return build
 
 
-def tweaks_window(parent, root, tk, ttk, group="Graphics"):
+def tweaks_window(parent, root, tk, ttk, group="Graphics", saved=None):
     """Graphics or Audio (TWEAKS[group]), a window from the Settings tab. Saved as they're changed; used at the game's
     next start."""
     import settings as ST
@@ -2469,13 +2470,17 @@ def tweaks_window(parent, root, tk, ttk, group="Graphics"):
         "Built into MVP05-Plus; your game files stay as they are. Changes save as you make them and take effect the "
         "next time the game starts.")).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, 8))
     note = ttk.Label(f, text="", wraplength=540, justify="left")
-    values, load, r = tweak_controls(f, TWEAKS[group], ST.read(root), tk, ttk, row=2,
-                                     on_change=lambda: write_settings(root, values(), note))
+    def save(done="Saved. Restart the game if it's running."):
+        write_settings(root, values(), note, done)
+        if saved:  # (the Settings tab, which says what sharp pixels does to the render scale)
+            saved()
+
+    values, load, r = tweak_controls(f, TWEAKS[group], ST.read(root), tk, ttk, row=2, on_change=save)
     note.grid(row=r + 1, column=0, columnspan=3, sticky="w", pady=(6, 0))
 
     def defaults():
         load({})
-        write_settings(root, values(), note, "Back to MVP 05 Default. Restart the game if it's running.")
+        save("Back to MVP 05 Default. Restart the game if it's running.")
 
     bar = ttk.Frame(f)
     bar.grid(row=r, column=0, columnspan=3, sticky="we", pady=(12, 0))
@@ -2531,6 +2536,14 @@ def settings_tab(tabs, root, tk, ttk):
         widget.grid(row=2 + i, column=1, sticky="w", padx=(12, 0), pady=2)
     ttk.Label(frm, text="(or type your own, width x height)", foreground="#666").grid(
         row=4, column=2, sticky="w", padx=8)
+    # (sharp pixels, in Graphics, draws at the console's own size: the render scale does nothing then, so say so)
+    sharp_lbl = ttk.Label(frm, text="", foreground="#8a5a00", wraplength=260, justify="left")
+    sharp_lbl.grid(row=5, column=2, sticky="w", padx=8)
+
+    def sharp_note():
+        on = ST.read(root).get("sharp_pixels") is True
+        sharp_lbl.configure(text="Not used: Sharp pixels is on in Graphics..." if on else "")
+    frm.bind("<Map>", lambda _: sharp_note(), add="+")  # (back on the tab: as it is now)
     ttk.Checkbutton(frm, text="VSync", variable=vsync).grid(row=8, column=0, columnspan=2, sticky="w", pady=(6, 0))
     x720_box = ttk.Checkbutton(frm, text="Xbox 720p mode (as on an Xbox console with 720p enabled in the dashboard)",
                                variable=x720)
@@ -2606,6 +2619,7 @@ def settings_tab(tabs, root, tk, ttk):
     def _load():
         s = dict(ST.DEFAULTS)
         s.update(ST.read(root))
+        sharp_note()
         mode.set(str(s["display_mode"]).capitalize())
         w, h = int(s.get("width") or 0), int(s.get("height") or 0)
         aspect.set(WIDE if is_wide(w, h) else NARROW)
@@ -2793,7 +2807,7 @@ def settings_tab(tabs, root, tk, ttk):
     ttk.Button(bar, text="Defaults", command=defaults).pack(side="right")
     ttk.Button(bar, text="Open the settings file", command=lambda: os.startfile(os.path.join(root, ST.FILE))
                if os.name == "nt" else None).pack(side="left")
-    ttk.Button(bar, text="Graphics...", command=lambda: tweaks_window(frm, root, tk, ttk, "Graphics")).pack(
+    ttk.Button(bar, text="Graphics...", command=lambda: tweaks_window(frm, root, tk, ttk, "Graphics", sharp_note)).pack(
         side="left", padx=6)
     ttk.Button(bar, text="Audio...", command=lambda: tweaks_window(frm, root, tk, ttk, "Audio")).pack(side="left")
     load()
