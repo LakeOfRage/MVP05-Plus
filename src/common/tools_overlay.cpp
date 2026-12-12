@@ -498,7 +498,8 @@ void DisplaySound() {
     SettingBox("GameCube view: the field about 10% closer", "gamecube_camera", &g_gamecube_camera);
     SettingBox("GameCube bars: thin black bars above and below (made for 480, 4:3)", "gamecube_bars",
                &g_gamecube_bars);
-    SettingBox("Sharp pixels: drawn at the console's own size, each pixel crisp (render scale not used)", "sharp_pixels", &g_sharp_pixels);
+    SettingBox("Low res pixels: the console's own low resolution, blocky (render scale not used)", "sharp_pixels",
+               &g_sharp_pixels);
     ImGui::Separator();
     SettingBox("GameCube loudness: as loud as the GameCube version", "gamecube_loudness", &g_gamecube_loudness);
     SettingBox("GameCube stereo: its slightly narrower stereo", "gamecube_stereo", &g_gamecube_stereo);

@@ -48,8 +48,9 @@ gamecube_camera = false
 # The GameCube's black bars: the picture 448 lines tall in the TV's 480, with thin black bars above and below, as
 # the GameCube draws it. Made for 480 (4:3); in 720p it still takes the picture's top and bottom 7%.
 gamecube_bars = false
-# Sharp pixels: the game drawn at the console's own 640x480 and each pixel enlarged as a crisp block, the look of a
-# GameCube or Xbox in 480p on a TV (crisp text and menus, stepped edges), in place of drawing at your screen's size.
+# Low res pixels: the game drawn at the console's own low resolution (480, or 720 with xbox_720p) and each pixel
+# enlarged as a blocky square, the look of a console on a TV, in place of drawing at your screen's size. Not sharper:
+# render_percent isn't used while it's on.
 sharp_pixels = false
 # The GameCube version's loudness: the Xbox plays its sounds 6 dB down and the GameCube doesn't; this plays them as
 # loud as the GameCube (its loudest moments rounded off, not clipped).

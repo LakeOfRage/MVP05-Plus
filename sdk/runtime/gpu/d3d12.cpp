@@ -942,7 +942,7 @@ float D3D12Backend::WantScale() const {
 void D3D12Backend::LogScale() const {
     bool sharp = g_sharp_pixels.load(std::memory_order_relaxed);
     LOGR("render: %ux%u (%s)", uint32_t(guest_w_ * scale_ + 0.5f), uint32_t(guest_h_ * scale_ + 0.5f),
-         sharp ? "sharp pixels on: the console's own size, render scale not used" : "render scale");
+         sharp ? "low res pixels on: the console's own size, render scale not used" : "render scale");
 }
 
 void D3D12Backend::LoadSettings() {

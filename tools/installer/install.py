@@ -2205,8 +2205,8 @@ TWEAKS = {
         ("gamecube_camera", None, "GameCube view: the field about 10% closer, as the GameCube version shows it", None),
         ("gamecube_bars", None, "GameCube bars: thin black bars above and below, as on a GameCube "
                                 "(made for 480, 4:3)", None),
-        ("sharp_pixels", None, "Sharp pixels: drawn at the console's own size (480, or 720 in Xbox 720p mode) with "
-                               "each pixel shown crisp, as a console on a TV (crisp text, stepped edges). The render "
+        ("sharp_pixels", None, "Low res pixels: drawn at the console's own low resolution (480, or 720 in Xbox 720p "
+                               "mode) with each pixel a blocky square, as a console on a TV. Not sharper: the render "
                                "scale isn't used while it's on", None),
         ("console_lighting", "Stadium lighting",
          "Each console version has its own stadium lighting. The GameCube's drops the Xbox's second key light at some "
@@ -2542,7 +2542,7 @@ def settings_tab(tabs, root, tk, ttk):
 
     def sharp_note():
         on = ST.read(root).get("sharp_pixels") is True
-        sharp_lbl.configure(text="Not used: Sharp pixels is on in Graphics..." if on else "")
+        sharp_lbl.configure(text="Not used: Low res pixels is on in Graphics..." if on else "")
     frm.bind("<Map>", lambda _: sharp_note(), add="+")  # (back on the tab: as it is now)
     ttk.Checkbutton(frm, text="VSync", variable=vsync).grid(row=8, column=0, columnspan=2, sticky="w", pady=(6, 0))
     x720_box = ttk.Checkbutton(frm, text="Xbox 720p mode (as on an Xbox console with 720p enabled in the dashboard)",

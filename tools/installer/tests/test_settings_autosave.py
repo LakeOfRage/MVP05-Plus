@@ -178,14 +178,14 @@ buttons.clear()
 ST.write(root, {"sharp_pixels": False})
 install.settings_tab(MagicMock(), root, tk, tk.ttk)
 sharp_lbl = [n for n in labels if n.kw.get("wraplength") == 260][0]
-check("sharp pixels off: nothing beside the render scale", not sharp_lbl.cget("text"))
+check("Low res pixels off: nothing beside the render scale", not sharp_lbl.cget("text"))
 gfx = [b for b in buttons if b.get("text") == "Graphics..."][0]
 n0 = len(vars_made)
 gfx["command"]()
 sharp_var = [v for v in vars_made[n0:] if isinstance(v, BoolVar)]
 idx = [k for k, _t, _x, c in install.TWEAKS["Graphics"] if c is None].index("sharp_pixels")
 sharp_var[idx].set(True)
-check("ticking sharp pixels in Graphics says the render scale isn't used",
+check("ticking Low res pixels in Graphics says the render scale isn't used",
       ST.read(root).get("sharp_pixels") is True and "Not used" in str(sharp_lbl.cget("text")))
 
 print("all good" if not fails else f"{len(fails)} failed")
