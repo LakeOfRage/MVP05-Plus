@@ -2497,8 +2497,8 @@ def settings_tab(tabs, root, tk, ttk):
     tabs.add(frm, text="Settings")
     ttk.Label(frm, text="Display", font=("Segoe UI", 10, "bold")).grid(row=0, column=0, columnspan=3, sticky="w")
     ttk.Label(frm, foreground="#666", wraplength=600, justify="left", text=(
-        "Changes save as you make them, in mvp05-settings.toml beside the game, and take effect the next time the "
-        "game starts.")).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, 6))
+        "Saved in mvp05-settings.toml beside the game. Changes take effect the next time the game starts.")).grid(
+        row=1, column=0, columnspan=3, sticky="w", pady=(0, 6))
     mode = tk.StringVar()
     aspect = tk.StringVar()
     res = tk.StringVar()
