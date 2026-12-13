@@ -1164,7 +1164,7 @@ def _players(x):
             born[key] = (bits >> 304) & 0x7FFF
         codes[key] = code  # (the position the game lists him at now: a move made in the game shows here)
         # bits 345-348: his secondary position, the player info's second slot (the database's column 6): 1 C ... 9
-        # DH, 11 any outfield spot, 12 any infield spot, 13 utility (anywhere but catcher); the same as his position
+        # DH, 11 any outfield spot, 12 any infield spot, 13 utility (the game's "Util", undefined: catchers have it too); the same as his position
         # for none. A pitcher's is the other role (a starter's 10, a reliever's 0): every pitcher has it
         second[key] = (bits >> 345) & 15
         positions[key] = ("LHP" if left else "RHP") if code in (0, 10) else \

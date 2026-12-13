@@ -78,11 +78,12 @@ RATING_NAMES = dict(contact_l="Contact vs LHP", power_l="Power vs LHP", contact_
 # 341-344) and the low four bits of f06 (345-348). Checked in the 2009 Opening Day save: Sweeney 1B/DH, Pujols 1B/LF,
 # Figgins 2B/utility, Guillen RF/any outfield, Ortiz 1B/DH; Santana and Halladay 0, Farnsworth 10. No player's
 # position is DH (9): it's a secondary only. A hitter's secondary the same as his position is none; every pitcher's is
-# the other role (a starter's 10, a reliever's 0)
+# the other role (a starter's 10, a reliever's 0). 13 is the game's "Util" (text 3719), which it doesn't define: some
+# who have it are catchers (Hammock C/Util; Marrero and Inge were catchers), so it isn't "anywhere but catcher"
 PRIMARY = {1: "C", 2: "1B", 3: "2B", 4: "3B", 5: "SS", 6: "LF", 7: "CF", 8: "RF", 0: "Starting pitcher",
            10: "Relief pitcher"}
 SECONDARY = {1: "C", 2: "1B", 3: "2B", 4: "3B", 5: "SS", 6: "LF", 7: "CF", 8: "RF", 9: "DH", 11: "Any outfield",
-             12: "Any infield", 13: "Utility (anywhere but catcher)"}
+             12: "Any infield", 13: "Utility"}
 PITCHER = (0, 10)
 MAX_PAY = 256 * 100_000  # (f18 is 8 bits: $100,000 to $25.6M)
 MAX_YEARS = 5  # (f19 has room for 7; the game's own deals run 1-5 years, and no save has shown more than 4 left)

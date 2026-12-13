@@ -4822,7 +4822,7 @@ def save_editor_tool(frm, root, tk, ttk):
                             values=[E.PRIMARY[c] for c in range(1, 9)])
     apos_box.pack(side="left")
     ttk.Label(apos_row, text="Secondary").pack(side="left", padx=(24, 4))
-    asec_box = ttk.Combobox(apos_row, textvariable=asec, state="readonly", width=28,
+    asec_box = ttk.Combobox(apos_row, textvariable=asec, state="readonly", width=14,
                             values=[NONE] + list(E.SECONDARY.values()))
     asec_box.pack(side="left")
     agrid = ttk.Frame(af)
