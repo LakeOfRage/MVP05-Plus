@@ -80,10 +80,12 @@ RATING_NAMES = dict(contact_l="Contact vs LHP", power_l="Power vs LHP", contact_
 # position is DH (9): it's a secondary only. A hitter's secondary the same as his position is none; every pitcher's is
 # the other role (a starter's 10, a reliever's 0). 13 is the game's "Util" (text 3719), which it doesn't define: some
 # who have it are catchers (Hammock C/Util; Marrero and Inge were catchers), so it isn't "anywhere but catcher"
-PRIMARY = {1: "C", 2: "1B", 3: "2B", 4: "3B", 5: "SS", 6: "LF", 7: "CF", 8: "RF", 0: "Starting pitcher",
-           10: "Relief pitcher"}
-SECONDARY = {1: "C", 2: "1B", 3: "2B", 4: "3B", 5: "SS", 6: "LF", 7: "CF", 8: "RF", 9: "DH", 11: "Any outfield",
-             12: "Any infield", 13: "Utility"}
+# Named as the game names them (feeng.loc 3700-3719 and the player screen's Second Position list, 9669-9675): SP and
+# RP, and IF, OF and UTIL. There's no closer here: the database and the saves have only 0 and 10 for a pitcher (the
+# 692 starters and 737 relievers of the database); closer, setup and the rest are the team's bullpen jobs
+PRIMARY = {1: "C", 2: "1B", 3: "2B", 4: "3B", 5: "SS", 6: "LF", 7: "CF", 8: "RF", 0: "SP", 10: "RP"}
+SECONDARY = {1: "C", 2: "1B", 3: "2B", 4: "3B", 5: "SS", 6: "LF", 7: "CF", 8: "RF", 9: "DH", 11: "OF", 12: "IF",
+             13: "UTIL"}
 PITCHER = (0, 10)
 MAX_PAY = 256 * 100_000  # (f18 is 8 bits: $100,000 to $25.6M)
 MAX_YEARS = 5  # (f19 has room for 7; the game's own deals run 1-5 years, and no save has shown more than 4 left)
@@ -492,7 +494,7 @@ class Editor:
             raise EditError("pick a position from the list")
         if (primary in PITCHER) != (was in PITCHER):
             raise EditError(f"{self.name(k)} is a {'pitcher' if was in PITCHER else 'position player'}: a pitcher can "
-                            "switch between starter and reliever, and a position player between the field positions")
+                            "switch between SP and RP, and a position player between the field positions")
         if primary in PITCHER:
             sec = 10 - primary
         elif secondary is None or secondary == primary:

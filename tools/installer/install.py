@@ -4733,10 +4733,10 @@ def save_editor_tool(frm, root, tk, ttk):
     for c, (t, v) in enumerate((("Stamina", sv_), ("Fastball control", fc_), ("Fastball velocity", fv_))):
         ttk.Label(top, text=t).grid(row=0, column=2 * c, sticky="w", padx=(4 if c == 0 else 14, 4))
         ttk.Spinbox(top, textvariable=v, from_=0, to=100, increment=1, width=6).grid(row=0, column=2 * c + 1)
-    role = tk.StringVar()  # (his position: starter or reliever, the Edit Player screen's)
-    ttk.Label(top, text="Role").grid(row=0, column=6, sticky="w", padx=(14, 4))
+    role = tk.StringVar()  # (his position: SP or RP, the Edit Player screen's)
+    ttk.Label(top, text="Position").grid(row=0, column=6, sticky="w", padx=(14, 4))
     ttk.Combobox(top, textvariable=role, values=[E.PRIMARY[c] for c in E.PITCHER], state="readonly",
-                 width=15).grid(row=0, column=7)
+                 width=5).grid(row=0, column=7)
     grid = ttk.Frame(pf)
     grid.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
     for c, t in enumerate(("", "Pitch", "Movement", "Control", "Velocity")):
@@ -4812,7 +4812,7 @@ def save_editor_tool(frm, root, tk, ttk):
     book.add(af, text="Ratings")
     af.columnconfigure(1, weight=1)
     alist, afound, achosen, _ = finder(af, "Player", lambda e, k: True)
-    # his position and secondary one (the Edit Player screen's two slots); a pitcher's role is on the Pitching tab
+    # his position and secondary one (the Edit Player screen's two slots); a pitcher's (SP or RP) is on the Pitching tab
     apos_row = ttk.Frame(af)
     apos_row.grid(row=2, column=0, columnspan=2, sticky="w", pady=(2, 0))
     apos, asec = tk.StringVar(), tk.StringVar()
@@ -4822,7 +4822,7 @@ def save_editor_tool(frm, root, tk, ttk):
                             values=[E.PRIMARY[c] for c in range(1, 9)])
     apos_box.pack(side="left")
     ttk.Label(apos_row, text="Secondary").pack(side="left", padx=(24, 4))
-    asec_box = ttk.Combobox(apos_row, textvariable=asec, state="readonly", width=14,
+    asec_box = ttk.Combobox(apos_row, textvariable=asec, state="readonly", width=6,
                             values=[NONE] + list(E.SECONDARY.values()))
     asec_box.pack(side="left")
     agrid = ttk.Frame(af)
