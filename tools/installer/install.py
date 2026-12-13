@@ -4650,7 +4650,7 @@ def payroll_tool(frm, root, tk, ttk, shared=None):
 
 def save_editor_tool(frm, root, tk, ttk):
     """Save Editor (editor05.py): in a dynasty save, with the game closed, a pitcher's pitching, a player's ratings,
-    positions or contract changed, or a retired player brought back as a free agent from an earlier copy of the save; and in a
+    positions (on the Ratings and Pitching tabs) or contract changed, or a retired player brought back as a free agent from an earlier copy of the save; and in a
     dynasty or owner mode save the payroll budget (payroll_tool) and the team you control (team_changer_tool). Each
     change backs the save up first."""
     import editor05 as E
@@ -4733,6 +4733,10 @@ def save_editor_tool(frm, root, tk, ttk):
     for c, (t, v) in enumerate((("Stamina", sv_), ("Fastball control", fc_), ("Fastball velocity", fv_))):
         ttk.Label(top, text=t).grid(row=0, column=2 * c, sticky="w", padx=(4 if c == 0 else 14, 4))
         ttk.Spinbox(top, textvariable=v, from_=0, to=100, increment=1, width=6).grid(row=0, column=2 * c + 1)
+    role = tk.StringVar()  # (his position: starter or reliever, the Edit Player screen's)
+    ttk.Label(top, text="Role").grid(row=0, column=6, sticky="w", padx=(14, 4))
+    ttk.Combobox(top, textvariable=role, values=[E.PRIMARY[c] for c in E.PITCHER], state="readonly",
+                 width=15).grid(row=0, column=7)
     grid = ttk.Frame(pf)
     grid.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
     for c, t in enumerate(("", "Pitch", "Movement", "Control", "Velocity")):
@@ -4762,6 +4766,8 @@ def save_editor_tool(frm, root, tk, ttk):
         except Exception as ex:
             return say(f"Can't read that save: {ex}", "#a33")
         st["pk"] = k
+        st["prole"] = editor().positions(k)[0]
+        role.set(E.PRIMARY.get(st["prole"], ""))
         sv_.set(p["stamina"]), fc_.set(p["fastball"]["control"]), fv_.set(p["fastball"]["velocity"])
         for (kv, mv, cv, vv), q in zip(rows, p["pitches"]):
             if q:
@@ -4787,6 +4793,9 @@ def save_editor_tool(frm, root, tk, ttk):
                     e.set_pitch(k, i, kind, E.movement_kept(m), max(0, min(100, c)), max(0, min(100, v)))
                 else:
                     e.set_pitch(k, i, 0, 0, 0, 0)
+            r_ = next((c for c in E.PITCHER if E.PRIMARY[c] == role.get()), st.get("prole"))
+            if r_ != st.get("prole"):
+                e.set_positions(k, r_)
             e.write(root, "Dynasty Save Editor - pitching")
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
@@ -4803,8 +4812,21 @@ def save_editor_tool(frm, root, tk, ttk):
     book.add(af, text="Ratings")
     af.columnconfigure(1, weight=1)
     alist, afound, achosen, _ = finder(af, "Player", lambda e, k: True)
+    # his position and secondary one (the Edit Player screen's two slots); a pitcher's role is on the Pitching tab
+    apos_row = ttk.Frame(af)
+    apos_row.grid(row=2, column=0, columnspan=2, sticky="w", pady=(2, 0))
+    apos, asec = tk.StringVar(), tk.StringVar()
+    NONE = "None"
+    ttk.Label(apos_row, text="Position").pack(side="left", padx=(4, 4))
+    apos_box = ttk.Combobox(apos_row, textvariable=apos, state="readonly", width=6,
+                            values=[E.PRIMARY[c] for c in range(1, 9)])
+    apos_box.pack(side="left")
+    ttk.Label(apos_row, text="Secondary").pack(side="left", padx=(24, 4))
+    asec_box = ttk.Combobox(apos_row, textvariable=asec, state="readonly", width=28,
+                            values=[NONE] + list(E.SECONDARY.values()))
+    asec_box.pack(side="left")
     agrid = ttk.Frame(af)
-    agrid.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
+    agrid.grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
     avars = {}
     hit = ("contact_l", "power_l", "contact_r", "power_r", "speed")
     field = ("fielding", "range", "arm", "accuracy", "durability", "stealing", "baserunning")
@@ -4817,10 +4839,11 @@ def save_editor_tool(frm, root, tk, ttk):
                         width=6).grid(row=i, column=col + 1, pady=1)
     ttk.Label(af, foreground="#666", wraplength=540, justify="left", text=(
         "The fielding and running ratings go by tens up to 50, then by fives, as the game has them: another number "
-        "is rounded to the nearest. The game changes ratings each winter, starting from these.")).grid(
-        row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        "is rounded to the nearest. The game changes ratings each winter, starting from these. DH is a secondary "
+        "position only; a pitcher's role (starter or reliever) is on the Pitching tab.")).grid(
+        row=7, column=0, columnspan=2, sticky="w", pady=(6, 0))
     abar = ttk.Frame(af)
-    abar.grid(row=4, column=0, columnspan=2, sticky="we", pady=(8, 0))
+    abar.grid(row=8, column=0, columnspan=2, sticky="we", pady=(8, 0))
     asave = ttk.Button(abar, text="Save ratings", state="disabled")
     asave.pack(side="right")
 
@@ -4829,10 +4852,17 @@ def save_editor_tool(frm, root, tk, ttk):
         if k is None:
             return
         try:
-            r = editor().ratings(k)
+            e = editor()
+            r = e.ratings(k)
+            pos = e.positions(k)
         except Exception as ex:
             return say(f"Can't read that save: {ex}", "#a33")
-        st["ak"] = k
+        st["ak"], st["apos"] = k, pos
+        pitcher = pos[0] in E.PITCHER
+        apos.set(E.PRIMARY[pos[0]] if not pitcher else "P")
+        asec.set("" if pitcher else E.SECONDARY[pos[1]] if pos[1] else NONE)
+        for b_ in (apos_box, asec_box):
+            b_.configure(state="disabled" if pitcher else "readonly")
         for n, v in avars.items():
             v.set(r[n])
         asave.configure(state="normal")
@@ -4842,6 +4872,12 @@ def save_editor_tool(frm, root, tk, ttk):
             e = editor()
             k = st["ak"]
             e.set_ratings(k, **{n: number(v, E.RATING_NAMES[n]) for n, v in avars.items()})
+            was = st.get("apos")
+            if was and was[0] not in E.PITCHER:
+                p_ = next(c for c in range(1, 9) if E.PRIMARY[c] == apos.get())
+                s_ = None if asec.get() == NONE else next(c for c, n in E.SECONDARY.items() if n == asec.get())
+                if (p_, s_ if s_ != p_ else None) != was:
+                    e.set_positions(k, p_, s_)
             e.write(root, "Dynasty Save Editor - ratings")
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
@@ -4852,69 +4888,6 @@ def save_editor_tool(frm, root, tk, ttk):
     alist.bind("<<ListboxSelect>>", ashow)
     alist.bind("<<Cleared>>", lambda _: asave.configure(state="disabled"))
     asave.configure(command=asave_go)
-
-    # ---- positions -------------------------------------------------------------------------------------------
-    of = ttk.Frame(book, padding=10)
-    book.add(of, text="Position")
-    of.columnconfigure(1, weight=1)
-    olist, ofound, ochosen, _ = finder(of, "Player", lambda e, k: True)
-    ogrid = ttk.Frame(of)
-    ogrid.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
-    opos, osec = tk.StringVar(), tk.StringVar()
-    ttk.Label(ogrid, text="Position").grid(row=0, column=0, sticky="w", padx=4)
-    opos_box = ttk.Combobox(ogrid, textvariable=opos, state="readonly", width=18)
-    opos_box.grid(row=0, column=1, pady=1, sticky="w")
-    ttk.Label(ogrid, text="Secondary").grid(row=1, column=0, sticky="w", padx=4)
-    osec_box = ttk.Combobox(ogrid, textvariable=osec, state="readonly", width=30)
-    osec_box.grid(row=1, column=1, pady=1, sticky="w")
-    NONE = "None"
-    ttk.Label(of, foreground="#666", wraplength=540, justify="left", text=(
-        "The two positions on the game's Edit Player screen. A position player can move to any field position, with "
-        "a secondary one (DH is a secondary only); a pitcher can switch between starter and reliever. His ratings "
-        "stay as they are. To change who starts where, use the game's lineups.")).grid(
-        row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
-    obar = ttk.Frame(of)
-    obar.grid(row=4, column=0, columnspan=2, sticky="we", pady=(8, 0))
-    osave = ttk.Button(obar, text="Save position", state="disabled")
-    osave.pack(side="right")
-
-    def oshow(*_):
-        k = ochosen()
-        if k is None:
-            return
-        try:
-            p, s = editor().positions(k)
-        except Exception as ex:
-            return say(f"Can't read that save: {ex}", "#a33")
-        st["ok"] = k
-        pitcher = p in E.PITCHER
-        opos_box.configure(values=[E.PRIMARY[c] for c in (E.PITCHER if pitcher else range(1, 9))])
-        opos.set(E.PRIMARY[p])
-        osec_box.configure(values=[] if pitcher else [NONE] + list(E.SECONDARY.values()),
-                           state="disabled" if pitcher else "readonly")
-        osec.set("(the other role)" if pitcher else E.SECONDARY.get(s, NONE) if s else NONE)
-        osave.configure(state="normal")
-
-    def osave_go():
-        code = lambda names, v: next(c for c, n in names.items() if n == v)
-        try:
-            e = editor()
-            k = st["ok"]
-            p = code(E.PRIMARY, opos.get())
-            s = None if p in E.PITCHER or osec.get() == NONE else code(E.SECONDARY, osec.get())
-            e.set_positions(k, p, s)
-            e.write(root, "Dynasty Save Editor - position")
-        except StopIteration:
-            return say("Nothing was changed: pick a position from the list.", "#a33")
-        except Exception as ex:
-            return say(f"Nothing was changed: {ex}.", "#a33")
-        load_saves()
-        oshow()
-        say(f"Saved {e.name(k)}'s position. The old save is in Saves > Backups.", "#1a7f37")
-
-    olist.bind("<<ListboxSelect>>", oshow)
-    olist.bind("<<Cleared>>", lambda _: osave.configure(state="disabled"))
-    osave.configure(command=osave_go)
 
     # ---- contracts -------------------------------------------------------------------------------------------
     cf = ttk.Frame(book, padding=10)
