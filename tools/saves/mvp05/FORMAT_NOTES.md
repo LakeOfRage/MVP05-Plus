@@ -211,6 +211,10 @@ beside it, most likely the starting one; income is added to +0x12B7C as a float 
   Bits 341-344 are his position (0/10 SP/RP, 1 C ... 8 RF, 9 DH) and 345-348 his secondary position, the player
   info's second slot (the database's column 6): 1-9 a position, 11 any outfield spot, 12 any infield spot, 13
   utility; the same code as his position for none, and for a pitcher the other role (all of them have it).
+  The Edit Player screen's Second Position list (default.xbe 0x4BF930) is None (his position's own code), C ... RF
+  but his own, then 11 OF (text 9674), 12 IF (9672), 13 UTIL (9675); a pitcher's is None only. It offers no DH
+  (54 database players have it) and never adds 1B/3B, 2B/SS or LF/RF (texts 9670-9673: unused). A pitcher's
+  position is 0 SP or 10 RP only (the database's 692 and 737): closer and the rest are bullpen jobs, not positions.
   Field f16 is the database's star power (column 42; the dynasty doesn't change it) and f17 the top-prospect flag
   (column 43); fields f0C-f15 follow columns 19-28 and do change over a dynasty.
   first name at 8 (12 B), last name at 20 (16 B), latin-1. Field 0x1E is the injury's kind, 0x1F its days left

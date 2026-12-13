@@ -4822,9 +4822,19 @@ def save_editor_tool(frm, root, tk, ttk):
                             values=[E.PRIMARY[c] for c in range(1, 9)])
     apos_box.pack(side="left")
     ttk.Label(apos_row, text="Secondary").pack(side="left", padx=(24, 4))
-    asec_box = ttk.Combobox(apos_row, textvariable=asec, state="readonly", width=6,
-                            values=[NONE] + list(E.SECONDARY.values()))
+    asec_box = ttk.Combobox(apos_row, textvariable=asec, state="readonly", width=6)
     asec_box.pack(side="left")
+
+    def asec_list(*_):
+        """the game's own Second Position list: None, every position but his own, OF, IF, UTIL (a DH he has kept)"""
+        was = st.get("apos")
+        p_ = next((c for c in range(1, 9) if E.PRIMARY[c] == apos.get()), None)
+        if p_ is None:
+            return
+        asec_box.configure(values=[NONE] + [E.SECONDARY[c] for c in E.second_choices(p_, was and was[1])])
+        if asec.get() == E.PRIMARY[p_]:
+            asec.set(NONE)
+    apos_box.bind("<<ComboboxSelected>>", asec_list, add="+")
     agrid = ttk.Frame(af)
     agrid.grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
     avars = {}
@@ -4859,6 +4869,7 @@ def save_editor_tool(frm, root, tk, ttk):
         pitcher = pos[0] in E.PITCHER
         apos.set(E.PRIMARY[pos[0]] if not pitcher else "P")
         asec.set("" if pitcher else E.SECONDARY[pos[1]] if pos[1] else NONE)
+        asec_list()
         for b_ in (apos_box, asec_box):
             b_.configure(state="disabled" if pitcher else "readonly")
         for n, v in avars.items():

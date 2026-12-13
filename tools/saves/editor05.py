@@ -84,8 +84,18 @@ RATING_NAMES = dict(contact_l="Contact vs LHP", power_l="Power vs LHP", contact_
 # RP, and IF, OF and UTIL. There's no closer here: the database and the saves have only 0 and 10 for a pitcher (the
 # 692 starters and 737 relievers of the database); closer, setup and the rest are the team's bullpen jobs
 PRIMARY = {1: "C", 2: "1B", 3: "2B", 4: "3B", 5: "SS", 6: "LF", 7: "CF", 8: "RF", 0: "SP", 10: "RP"}
-SECONDARY = {1: "C", 2: "1B", 3: "2B", 4: "3B", 5: "SS", 6: "LF", 7: "CF", 8: "RF", 9: "DH", 11: "OF", 12: "IF",
-             13: "UTIL"}
+SECONDARY = {1: "C", 2: "1B", 3: "2B", 4: "3B", 5: "SS", 6: "LF", 7: "CF", 8: "RF", 11: "OF", 12: "IF", 13: "UTIL",
+             9: "DH"}
+# the Edit Player screen's Second Position list (default.xbe 0x4BF930): None (his own position's code), then C ... RF
+# but his own, OF, IF and UTIL; a pitcher's is None only (the other role). No DH, though the database gives it to 54
+# players (Ortiz 1B/DH): a DH he has stays, it isn't offered. The screen's text has 1B/3B, 2B/SS and LF/RF too
+# (9670-9673), but nothing ever adds them: there's no code for them
+SECOND_CHOICES = (1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13)
+
+
+def second_choices(primary, current=None):
+    """the secondary positions the game offers a position player at this position (and the one he has, a DH)"""
+    return [c for c in SECOND_CHOICES if c != primary] + ([current] if current == 9 and primary != 9 else [])
 PITCHER = (0, 10)
 MAX_PAY = 256 * 100_000  # (f18 is 8 bits: $100,000 to $25.6M)
 MAX_YEARS = 5  # (f19 has room for 7; the game's own deals run 1-5 years, and no save has shown more than 4 left)
@@ -499,7 +509,7 @@ class Editor:
             sec = 10 - primary
         elif secondary is None or secondary == primary:
             sec = primary
-        elif secondary in SECONDARY:
+        elif secondary in second_choices(primary, f["f06"] & 15):
             sec = secondary
         else:
             raise EditError("pick a secondary position from the list")
