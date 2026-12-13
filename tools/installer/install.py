@@ -4838,9 +4838,7 @@ def save_editor_tool(frm, root, tk, ttk):
             ttk.Spinbox(agrid, textvariable=avars[n], from_=0, to=100, increment=1 if n in hit else 5,
                         width=6).grid(row=i, column=col + 1, pady=1)
     ttk.Label(af, foreground="#666", wraplength=540, justify="left", text=(
-        "The fielding and running ratings go by tens up to 50, then by fives, as the game has them: another number "
-        "is rounded to the nearest. The game changes ratings each winter, starting from these. DH is a secondary "
-        "position only; a pitcher's role (starter or reliever) is on the Pitching tab.")).grid(
+        "Fielding and running go by tens to 50, then by fives. A pitcher's role is on the Pitching tab.")).grid(
         row=7, column=0, columnspan=2, sticky="w", pady=(6, 0))
     abar = ttk.Frame(af)
     abar.grid(row=8, column=0, columnspan=2, sticky="we", pady=(8, 0))
