@@ -4838,7 +4838,7 @@ def save_editor_tool(frm, root, tk, ttk):
             ttk.Spinbox(agrid, textvariable=avars[n], from_=0, to=100, increment=1 if n in hit else 5,
                         width=6).grid(row=i, column=col + 1, pady=1)
     ttk.Label(af, foreground="#666", wraplength=540, justify="left", text=(
-        "Fielding and running go by tens to 50, then by fives. A pitcher's role is on the Pitching tab.")).grid(
+        "Fielding and running go by tens to 50, then by fives.")).grid(
         row=7, column=0, columnspan=2, sticky="w", pady=(6, 0))
     abar = ttk.Frame(af)
     abar.grid(row=8, column=0, columnspan=2, sticky="we", pady=(8, 0))
