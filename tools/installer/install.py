@@ -4969,8 +4969,11 @@ def save_editor_tool(frm, root, tk, ttk):
     ttk.Label(ngrid, text="Injury").grid(row=1, column=2, sticky="w", padx=(30, 8))
     hurt_lbl = ttk.Label(ngrid, text="")
     hurt_lbl.grid(row=1, column=3, sticky="w")
-    heal_b = ttk.Button(ngrid, text="Heal", state="disabled")
-    heal_b.grid(row=2, column=3, sticky="w")
+    ttk.Label(ngrid, text="Days left").grid(row=2, column=2, sticky="w", padx=(30, 8))
+    days = tk.StringVar()
+    days_box = ttk.Spinbox(ngrid, textvariable=days, from_=0, to=255, width=5, state="disabled")
+    days_box.grid(row=2, column=3, sticky="w")
+    ttk.Label(ngrid, text="(0 heals him)", foreground="#666").grid(row=3, column=3, sticky="w")
     nbar = ttk.Frame(nf)
     nbar.grid(row=3, column=0, columnspan=2, sticky="we", pady=(8, 0))
     nsave = ttk.Button(nbar, text="Save player info", state="disabled")
@@ -4981,8 +4984,7 @@ def save_editor_tool(frm, root, tk, ttk):
             return "Healthy"
         db_ = database()
         what = (getattr(db_, "injuries", {}) or {}).get(inj[0]) or "" if db_ else ""
-        days = f"{inj[1]} day{'s' if inj[1] != 1 else ''} left"
-        return f"{what[:1].upper() + what[1:]}, {days}" if what else days
+        return what[:1].upper() + what[1:] if what else "Hurt"
 
     def nshow(*_):
         k = nchosen()
@@ -5002,7 +5004,8 @@ def save_editor_tool(frm, root, tk, ttk):
         wt.set(i["weight"])
         born.set(i["born"].isoformat() if i["born"] else "")
         hurt_lbl.configure(text=hurt_text(inj))
-        heal_b.configure(state="normal" if inj else "disabled")
+        days.set(inj[1] if inj else "")
+        days_box.configure(state="normal" if inj else "disabled")
         nsave.configure(state="normal")
 
     def nsave_go():
@@ -5016,6 +5019,8 @@ def save_editor_tool(frm, root, tk, ttk):
                 return say("Nothing was changed: the birth date is year-month-day, like 1975-11-18.", "#a33")
             e.set_info(k, number(num, "Number"), BATS[bats.get()], THROWS[throws.get()],
                        12 * number(ft, "Height") + number(inch, "Height"), number(wt, "Weight", 999), b_)
+            if e.injury(k):
+                e.set_injury_days(k, number(days, "Days left", 255))
             e.write(root, "Dynasty Save Editor - player info")
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
@@ -5023,23 +5028,9 @@ def save_editor_tool(frm, root, tk, ttk):
         nshow()
         say(f"Saved {e.name(k)}'s player info. The old save is in Saves > Backups.", "#1a7f37")
 
-    def heal_go():
-        try:
-            e = editor()
-            k = st["nk"]
-            e.heal(k)
-            e.write(root, "Dynasty Save Editor - heal")
-        except Exception as ex:
-            return say(f"Nothing was changed: {ex}.", "#a33")
-        load_saves()
-        nshow()
-        say(f"{e.name(k)} is healed. If he's on the injured list, activate him in the game. The old save is in "
-            "Saves > Backups.", "#1a7f37")
-
     nlist.bind("<<ListboxSelect>>", nshow)
-    nlist.bind("<<Cleared>>", lambda _: (nsave.configure(state="disabled"), heal_b.configure(state="disabled")))
+    nlist.bind("<<Cleared>>", lambda _: (nsave.configure(state="disabled"), days_box.configure(state="disabled")))
     nsave.configure(command=nsave_go)
-    heal_b.configure(command=heal_go)
 
     # ---- contracts -------------------------------------------------------------------------------------------
     cf = ttk.Frame(book, padding=10)

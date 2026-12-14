@@ -25,8 +25,10 @@
   Editor.info(key) / set_info(key, number, bats, throws, height, weight, born)
                                         his uniform number, bats (0 R, 1 L, 2 S), throws (0 R, 1 L), height in
                                         inches, weight in pounds and birth date (a datetime.date)
-  Editor.injury(key) / heal(key)        his injury, (kind, days left) or None; heal clears it (he stays on his
-                                        club's injured list until it activates him, as after any injury)
+  Editor.injury(key) / set_injury_days(key, days)
+                                        his injury, (kind, days left) or None; the days left changed, 0 healing him
+                                        (he stays on his club's injured list until it activates him, as after any
+                                        injury). heal(key) is set_injury_days(key, 0)
   Editor.roster(club) / trade(club_a, keys_a, club_b, keys_b)
                                         a big-league club's 25 (club: 0-29, the franchises' order), and a trade between
                                         two of them, up to three players a side: hitters for hitters and pitchers for
@@ -752,13 +754,23 @@ class Editor:
         f = _fields(_record(bytes(self.x), self._row(k))[1])
         return (f["f1E"], f["f1F"]) if f["f1F"] else None
 
-    def heal(self, k):
-        if not self.injury(k):
+    def set_injury_days(self, k, days):
+        """the days left on his injury (f1F, 8 bits); 0 heals him (f1E, what it is, cleared too)"""
+        inj = self.injury(k)
+        if not inj:
             raise EditError(f"{self.name(k)} isn't hurt")
+        if not 0 <= days <= 255:
+            raise EditError("the days left are 0 to 255")
+        if days == inj[1]:
+            return
         o, r = _record(bytes(self.x), self._row(k))
-        _set_fields(r, f1E=0, f1F=0)
+        _set_fields(r, f1E=inj[0] if days else 0, f1F=days)
         self.x[o:o + 60] = bytes(r[36:] + r[:36])
-        self.changed.append(f"{self.name(k)}: healed")
+        self.changed.append(f"{self.name(k)}: " + (f"{days} day{'s' if days != 1 else ''} left on his injury" if days
+                                                    else "healed"))
+
+    def heal(self, k):
+        self.set_injury_days(k, 0)
 
     def set_pitching(self, k, stamina, control, velocity):
         """his stamina and his fastball's control and velocity, 0-100 each (Greinke's stamina and control are 100).
