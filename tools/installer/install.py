@@ -4971,9 +4971,12 @@ def save_editor_tool(frm, root, tk, ttk):
     hurt_lbl.grid(row=1, column=3, sticky="w")
     ttk.Label(ngrid, text="Days left").grid(row=2, column=2, sticky="w", padx=(30, 8))
     days = tk.StringVar()
-    days_box = ttk.Spinbox(ngrid, textvariable=days, from_=0, to=255, width=5, state="disabled")
-    days_box.grid(row=2, column=3, sticky="w")
-    ttk.Label(ngrid, text="(0 heals him)", foreground="#666").grid(row=3, column=3, sticky="w")
+    drow = ttk.Frame(ngrid)
+    drow.grid(row=2, column=3, sticky="w")
+    days_box = ttk.Spinbox(drow, textvariable=days, from_=1, to=255, width=5, state="disabled")
+    days_box.pack(side="left")
+    heal_b = ttk.Button(drow, text="Heal", state="disabled")
+    heal_b.pack(side="left", padx=(8, 0))
     nbar = ttk.Frame(nf)
     nbar.grid(row=3, column=0, columnspan=2, sticky="we", pady=(8, 0))
     nsave = ttk.Button(nbar, text="Save player info", state="disabled")
@@ -5006,6 +5009,7 @@ def save_editor_tool(frm, root, tk, ttk):
         hurt_lbl.configure(text=hurt_text(inj))
         days.set(inj[1] if inj else "")
         days_box.configure(state="normal" if inj else "disabled")
+        heal_b.configure(state="normal" if inj else "disabled")
         nsave.configure(state="normal")
 
     def nsave_go():
@@ -5020,7 +5024,10 @@ def save_editor_tool(frm, root, tk, ttk):
             e.set_info(k, number(num, "Number"), BATS[bats.get()], THROWS[throws.get()],
                        12 * number(ft, "Height") + number(inch, "Height"), number(wt, "Weight", 999), b_)
             if e.injury(k):
-                e.set_injury_days(k, number(days, "Days left", 255))
+                d_ = number(days, "Days left", 255)
+                if d_ < 1:
+                    return say("Nothing was changed: days left is 1 or more. To heal him, use Heal.", "#a33")
+                e.set_injury_days(k, d_)
             e.write(root, "Dynasty Save Editor - player info")
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
@@ -5028,8 +5035,23 @@ def save_editor_tool(frm, root, tk, ttk):
         nshow()
         say(f"Saved {e.name(k)}'s player info. The old save is in Saves > Backups.", "#1a7f37")
 
+    def heal_go():
+        try:
+            e = editor()
+            k = st["nk"]
+            e.heal(k)
+            e.write(root, "Dynasty Save Editor - heal")
+        except Exception as ex:
+            return say(f"Nothing was changed: {ex}.", "#a33")
+        load_saves()
+        nshow()
+        say(f"{e.name(k)} is healed. He stays on the injured list until he's activated in the game. The old save is "
+            "in Saves > Backups.", "#1a7f37")
+
+    heal_b.configure(command=heal_go)
     nlist.bind("<<ListboxSelect>>", nshow)
-    nlist.bind("<<Cleared>>", lambda _: (nsave.configure(state="disabled"), days_box.configure(state="disabled")))
+    nlist.bind("<<Cleared>>", lambda _: (nsave.configure(state="disabled"), days_box.configure(state="disabled"),
+                                         heal_b.configure(state="disabled")))
     nsave.configure(command=nsave_go)
 
     # ---- contracts -------------------------------------------------------------------------------------------

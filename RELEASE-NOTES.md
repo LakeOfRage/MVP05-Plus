@@ -6,7 +6,7 @@
 - **Players of the Month:** now its own story: each league's player and pitcher of the month with their month in full and their season so far, the runners-up, and the month's best and worst clubs. Fixed: in a short season whose schedule skips a month, the month after the gap was counted from the start of the season. Hitters are now ranked by runs created, so a big month beats a hot handful of at-bats (Players of the Week too).
 
 ## Launcher
-- **Save Editor, Player Info:** a new tab for a player's number, bats, throws, height, weight and birth date, and his injury with its days left: shorten it, lengthen it, or set 0 to heal him (suspensions too). He comes off the injured list when you activate him in the game.
+- **Save Editor, Player Info:** a new tab for a player's number, bats, throws, height, weight and birth date, and his injury: change the days left, or Heal him (suspensions too). A healed player stays on the injured list until you activate him in the game.
 - **Save Editor, Trade:** trade up to three players a side between two big-league clubs. Hitters go for hitters and pitchers for pitchers, and each takes the other's spot in the lineup or rotation. It goes into the game's trade log, so the game and League News show it as a trade.
 - **Save Editor, ratings by spreadsheet:** export every player's ratings to a CSV, change them in a spreadsheet, and import it back. Only the ratings you changed are written.
 - **Compare a backup:** in Saves > Backups, pick a save and Compare with now to see what changed for each player since then: clubs, contracts, ratings, positions, player info and injuries.

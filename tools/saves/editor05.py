@@ -26,9 +26,9 @@
                                         his uniform number, bats (0 R, 1 L, 2 S), throws (0 R, 1 L), height in
                                         inches, weight in pounds and birth date (a datetime.date)
   Editor.injury(key) / set_injury_days(key, days)
-                                        his injury, (kind, days left) or None; the days left changed, 0 healing him
-                                        (he stays on his club's injured list until it activates him, as after any
-                                        injury). heal(key) is set_injury_days(key, 0)
+                                        his injury, (kind, days left) or None, and the days left changed; heal(key)
+                                        clears it (he stays on his club's injured list until it activates him, as
+                                        after any injury)
   Editor.roster(club) / trade(club_a, keys_a, club_b, keys_b)
                                         a big-league club's 25 (club: 0-29, the franchises' order), and a trade between
                                         two of them, up to three players a side: hitters for hitters and pitchers for
@@ -755,7 +755,7 @@ class Editor:
         return (f["f1E"], f["f1F"]) if f["f1F"] else None
 
     def set_injury_days(self, k, days):
-        """the days left on his injury (f1F, 8 bits); 0 heals him (f1E, what it is, cleared too)"""
+        """the days left on his injury (f1F, 8 bits), 1-255; 0 is heal() (f1E, what it is, cleared too)"""
         inj = self.injury(k)
         if not inj:
             raise EditError(f"{self.name(k)} isn't hurt")
