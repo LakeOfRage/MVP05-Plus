@@ -409,3 +409,17 @@ lets go go the same way. The new player keeps the key: the database's row for it
 keys two seasons in, every one with a different birth date in the save; `news05.Database.bind`). 25 records are
 blank ("Default Default", born day 11689) in every save. Free agents are simply the players on no roster block, with
 no contract (f19 0).
+
+## 5. Roster saves (the Dynasty/Roster Save Editor)
+- An Xbox roster save's payload (936,960 B) is the same player tables as the first part of a dynasty's payload, 734
+  bytes earlier: the tags, key list, 60-byte records, rating tables and pitching records all read the same
+  (editor05 on the MVP-Roster-Toolkit-Native's Xbox and PC templates: Pujols 98/93 vs LHP, speed 59; Santana's
+  four pitches). The record's ratings and contract part is zeroed in some PS2 roster saves (MVP05Rosters-20260905).
+- Its 126 teams start at 0x35F8 (a u32 126 before), each a dynasty roster block's shape with a 44-byte tail (no
+  trading block or injured list); the walk ends at 0x12E69 (the toolkit's FORMAT-REFERENCE). The first 30 are the
+  big-league clubs in the franchises' order (each checked by its players' clubs). Signed as rosters05 signs.
+- A name: record bytes 8-19 (first) and 20-35 (last), as the layout reads it, Latin-1 ending in a 0. The key
+  isn't made from the name.
+- A free agent: a named player on no team and (in a dynasty) no injured list; nameless records are the game's
+  spares. A signing in the game is one roster move in 3.5's log (player, the club's key, day); a release isn't.
+

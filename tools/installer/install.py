@@ -4242,7 +4242,7 @@ def tools_tab(tabs, root, tk, ttk):
     home.columnconfigure(0, weight=1)
     ttk.Label(home, text="Tools", font=("Segoe UI", 10, "bold")).grid(row=0, column=0, columnspan=2, sticky="w")
     ttk.Label(home, foreground="#666", wraplength=560, justify="left", text=(
-        "Pick a tool to open it. The Playoffs Editor, the Standings Projector and the Dynasty Save Editor's Budget and Team "
+        "Pick a tool to open it. The Playoffs Editor, the Standings Projector and the Save Editor's Budget and Team "
         "are in the game too: F10, or hold Back + Start (Z + Start on a GameCube controller).")).grid(
         row=1, column=0, columnspan=2, sticky="w", pady=(0, 10))
     tools = [
@@ -4251,7 +4251,8 @@ def tools_tab(tabs, root, tk, ttk):
          adjustments_tool("Dynasty", "Dynasty Adjustments",
                           "Changes to how a dynasty runs, built into MVP05-Plus. Your game files stay as they "
                           "are.")),
-        ("Dynasty Save Editor", "A saved dynasty's players (ratings, pitching, contracts, retired players brought back), "
+        ("Dynasty/Roster Save Editor", "A saved dynasty's or roster save's players (ratings, pitching, player info, "
+                                       "names, contracts, trades, free agents, retired players brought back), "
          "its payroll budget, and the team you control.", save_editor_tool),
         ("Playoffs Editor", "Swap teams in a playoff round before its first game. Based on tywiggins' Playoffs "
          "Creator.", playoffs_tool),
@@ -4649,20 +4650,21 @@ def payroll_tool(frm, root, tk, ttk, shared=None):
 
 
 def save_editor_tool(frm, root, tk, ttk):
-    """Save Editor (editor05.py): in a dynasty save, with the game closed, a pitcher's pitching, a player's ratings,
-    positions (on the Ratings and Pitching tabs) or contract changed, or a retired player brought back as a free agent from an earlier copy of the save; and in a
-    dynasty or owner mode save the payroll budget (payroll_tool) and the team you control (team_changer_tool). Each
-    change backs the save up first."""
+    """Dynasty/Roster Save Editor (editor05.py): in a dynasty or roster save, with the game closed, a pitcher's
+    pitching, a player's ratings, positions, player info and name changed, trades made and free agents signed; in a
+    dynasty also contracts and injuries changed, or a retired player brought back as a free agent from an earlier copy
+    of the save; and in a dynasty or owner mode save the payroll budget (payroll_tool) and the team you control
+    (team_changer_tool). Each change backs the save up first."""
     import editor05 as E
     import saves05 as S
     from tkinter import filedialog
 
     frm.columnconfigure(1, weight=1)
-    ttk.Label(frm, text="Dynasty Save Editor", font=("Segoe UI", 10, "bold")).grid(row=0, column=0, columnspan=3,
-                                                                         sticky="w")
+    ttk.Label(frm, text="Dynasty/Roster Save Editor", font=("Segoe UI", 10, "bold")).grid(
+        row=0, column=0, columnspan=3, sticky="w")
     ttk.Label(frm, foreground="#666", wraplength=560, justify="left", text=(
-        "Changes to a saved dynasty, with the game closed: its players, its budget and the team you control. The "
-        "save is backed up before each change (Saves > Backups brings it back).")).grid(
+        "Changes to a saved dynasty or roster save, with the game closed: its players, rosters, budget and the team "
+        "you control. The save is backed up before each change (Saves > Backups brings it back).")).grid(
         row=1, column=0, columnspan=3, sticky="w", pady=(0, 10))
     ttk.Label(frm, text="Save").grid(row=2, column=0, sticky="w")
     box = ttk.Combobox(frm, state="readonly", width=40)
@@ -4796,7 +4798,7 @@ def save_editor_tool(frm, root, tk, ttk):
             r_ = next((c for c in E.PITCHER if E.PRIMARY[c] == role.get()), st.get("prole"))
             if r_ != st.get("prole"):
                 e.set_positions(k, r_)
-            e.write(root, "Dynasty Save Editor - pitching")
+            e.write(root, "Save Editor - pitching")
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
         load_saves()
@@ -4885,7 +4887,7 @@ def save_editor_tool(frm, root, tk, ttk):
             e = editor()
             n, notes = e.import_csv(p)
             if n:
-                e.write(root, "Dynasty Save Editor - ratings from a spreadsheet")
+                e.write(root, "Save Editor - ratings from a spreadsheet")
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
         if n:
@@ -4930,7 +4932,7 @@ def save_editor_tool(frm, root, tk, ttk):
                 s_ = None if asec.get() == NONE else next(c for c, n in E.SECONDARY.items() if n == asec.get())
                 if (p_, s_ if s_ != p_ else None) != was:
                     e.set_positions(k, p_, s_)
-            e.write(root, "Dynasty Save Editor - ratings")
+            e.write(root, "Save Editor - ratings")
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
         load_saves()
@@ -4949,9 +4951,11 @@ def save_editor_tool(frm, root, tk, ttk):
     nlist, nfound, nchosen, _ = finder(nf, "Player", lambda e, k: True)
     ngrid = ttk.Frame(nf)
     ngrid.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
-    num, bats, throws, ft, inch, wt, born = (tk.StringVar() for _ in range(7))
+    num, bats, throws, ft, inch, wt, born, first, last = (tk.StringVar() for _ in range(9))
     BATS, THROWS = {"Right": 0, "Left": 1, "Switch": 2}, {"Right": 0, "Left": 1}
-    cells = (("Number", ttk.Spinbox(ngrid, textvariable=num, from_=0, to=99, width=5)),
+    cells = (("First name", ttk.Entry(ngrid, textvariable=first, width=14)),
+             ("Last name", ttk.Entry(ngrid, textvariable=last, width=18)),
+             ("Number", ttk.Spinbox(ngrid, textvariable=num, from_=0, to=99, width=5)),
              ("Bats", ttk.Combobox(ngrid, textvariable=bats, values=list(BATS), state="readonly", width=7)),
              ("Throws", ttk.Combobox(ngrid, textvariable=throws, values=list(THROWS), state="readonly", width=7)),
              ("Weight (lb)", ttk.Spinbox(ngrid, textvariable=wt, from_=120, to=350, width=5)),
@@ -4959,20 +4963,23 @@ def save_editor_tool(frm, root, tk, ttk):
     for i, (t, w_) in enumerate(cells):
         ttk.Label(ngrid, text=t).grid(row=i, column=0, sticky="w", padx=(4, 8), pady=1)
         w_.grid(row=i, column=1, sticky="w", pady=1)
-    ttk.Label(ngrid, text="Height").grid(row=0, column=2, sticky="w", padx=(30, 8))
+    ttk.Label(ngrid, text="Height").grid(row=2, column=2, sticky="w", padx=(30, 8))
     hrow = ttk.Frame(ngrid)
-    hrow.grid(row=0, column=3, sticky="w")
+    hrow.grid(row=2, column=3, sticky="w")
     ttk.Spinbox(hrow, textvariable=ft, from_=5, to=7, width=3).pack(side="left")
     ttk.Label(hrow, text="ft").pack(side="left", padx=(2, 8))
     ttk.Spinbox(hrow, textvariable=inch, from_=0, to=11, width=3).pack(side="left")
     ttk.Label(hrow, text="in").pack(side="left", padx=2)
-    ttk.Label(ngrid, text="Injury").grid(row=1, column=2, sticky="w", padx=(30, 8))
+    inj_l = ttk.Label(ngrid, text="Injury")
+    inj_l.grid(row=3, column=2, sticky="w", padx=(30, 8))
     hurt_lbl = ttk.Label(ngrid, text="")
-    hurt_lbl.grid(row=1, column=3, sticky="w")
-    ttk.Label(ngrid, text="Days left").grid(row=2, column=2, sticky="w", padx=(30, 8))
+    hurt_lbl.grid(row=3, column=3, sticky="w")
+    days_l = ttk.Label(ngrid, text="Days left")
+    days_l.grid(row=4, column=2, sticky="w", padx=(30, 8))
     days = tk.StringVar()
     drow = ttk.Frame(ngrid)
-    drow.grid(row=2, column=3, sticky="w")
+    drow.grid(row=4, column=3, sticky="w")
+    injury_widgets = (inj_l, hurt_lbl, days_l, drow)  # (a dynasty's: a roster save has no injuries)
     days_box = ttk.Spinbox(drow, textvariable=days, from_=1, to=255, width=5, state="disabled")
     days_box.pack(side="left")
     heal_b = ttk.Button(drow, text="Heal", state="disabled")
@@ -4999,6 +5006,10 @@ def save_editor_tool(frm, root, tk, ttk):
         except Exception as ex:
             return say(f"Can't read that save: {ex}", "#a33")
         st["nk"] = k
+        first.set(e.first_last(k)[0])
+        last.set(e.first_last(k)[1])
+        for w_ in injury_widgets:
+            w_.grid() if not e.rosters else w_.grid_remove()
         num.set(i["number"])
         bats.set(next(n for n, v in BATS.items() if v == i["bats"]))
         throws.set(next(n for n, v in THROWS.items() if v == i["throws"]))
@@ -5022,14 +5033,16 @@ def save_editor_tool(frm, root, tk, ttk):
                 b_ = datetime.date.fromisoformat(born.get().strip())
             except ValueError:
                 return say("Nothing was changed: the birth date is year-month-day, like 1975-11-18.", "#a33")
+            if (first.get().strip(), last.get().strip()) != e.first_last(k):
+                e.set_name(k, first.get(), last.get())
             e.set_info(k, number(num, "Number"), BATS[bats.get()], THROWS[throws.get()],
                        12 * number(ft, "Height") + number(inch, "Height"), number(wt, "Weight", 999), b_)
-            if e.injury(k):
+            if not e.rosters and e.injury(k):
                 d_ = number(days, "Days left", 255)
                 if d_ < 1:
                     return say("Nothing was changed: days left is 1 or more. To heal him, use Heal.", "#a33")
                 e.set_injury_days(k, d_)
-            e.write(root, "Dynasty Save Editor - player info")
+            e.write(root, "Save Editor - player info")
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
         load_saves()
@@ -5042,7 +5055,7 @@ def save_editor_tool(frm, root, tk, ttk):
             k = st["nk"]
             sus = (e.injury(k) or (0,))[0] == E.SUSPENSION
             e.heal(k)
-            e.write(root, "Dynasty Save Editor - " + ("lift suspension" if sus else "heal"))
+            e.write(root, "Save Editor - " + ("lift suspension" if sus else "heal"))
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
         load_saves()
@@ -5154,7 +5167,7 @@ def save_editor_tool(frm, root, tk, ttk):
                 raise E.EditError("give the pay and the years as numbers")
             over = "over budget" in money_line(e, k, pay)
             e.set_contract(k, pay, years)
-            e.write(root, "Dynasty Save Editor - contract")
+            e.write(root, "Save Editor - contract")
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
         load_saves()
@@ -5232,7 +5245,7 @@ def save_editor_tool(frm, root, tk, ttk):
             e = editor()
             a, b = (names.index(sd["club"].get()) for sd in xsides)
             e.trade(a, picks[0], b, picks[1], database().franchises)
-            e.write(root, "Dynasty Save Editor - trade")
+            e.write(root, "Save Editor - trade")
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
         load_saves()
@@ -5241,6 +5254,118 @@ def save_editor_tool(frm, root, tk, ttk):
 
     xgo.configure(command=xtrade)
     book.bind("<<NotebookTabChanged>>", lambda _: book.select() == str(xf) and xload(), add="+")
+
+    # ---- free agents ---------------------------------------------------------------------------------------------
+    # (a free agent signed into the roster slot of a player the club lets go, a hitter for a hitter and a pitcher for
+    # a pitcher; in a dynasty with a contract, and into the game's log of moves, so League News has the signing)
+    ff = ttk.Frame(book, padding=10)
+    book.add(ff, text="Free Agents")
+    ff.columnconfigure(1, weight=1)
+    fq = tk.StringVar()
+    fline = ttk.Frame(ff)
+    fline.grid(row=0, column=0, columnspan=2, sticky="w")
+    ttk.Label(fline, text="Free agent").pack(side="left")
+    fent = ttk.Entry(fline, textvariable=fq, width=20)
+    fent.pack(side="left", padx=(10, 6))
+    ttk.Button(fline, text="Find", command=lambda: ffill()).pack(side="left")
+    ttk.Label(fline, text="(blank: all)", foreground="#666").pack(side="left", padx=6)
+    fcols = ttk.Frame(ff)
+    fcols.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
+    flist = tk.Listbox(fcols, height=12, width=30, exportselection=False)
+    flist.grid(row=0, column=0, sticky="nw")
+    fright = ttk.Frame(fcols)
+    fright.grid(row=0, column=1, sticky="nw", padx=(16, 0))
+    fclub = tk.StringVar()
+    ttk.Label(fright, text="Signs with").grid(row=0, column=0, sticky="w")
+    fclub_box = ttk.Combobox(fright, textvariable=fclub, state="readonly", width=20)
+    fclub_box.grid(row=0, column=1, sticky="w", padx=(8, 0))
+    ttk.Label(fright, text="Lets go").grid(row=1, column=0, sticky="nw", pady=(6, 0))
+    frel = tk.Listbox(fright, height=8, width=26, exportselection=False)
+    frel.grid(row=1, column=1, sticky="w", padx=(8, 0), pady=(6, 0))
+    fpay_row = ttk.Frame(fright)
+    fpay_row.grid(row=2, column=1, sticky="w", padx=(8, 0), pady=(6, 0))
+    fpay_l = ttk.Label(fright, text="Contract")
+    fpay_l.grid(row=2, column=0, sticky="w", pady=(6, 0))
+    fpay, fyears = tk.StringVar(value="0.5"), tk.StringVar(value="1")
+    ttk.Spinbox(fpay_row, textvariable=fpay, from_=0.1, to=25.6, increment=0.1, width=6).pack(side="left")
+    ttk.Label(fpay_row, text="$M a year,").pack(side="left", padx=(4, 8))
+    ttk.Spinbox(fpay_row, textvariable=fyears, from_=1, to=E.MAX_YEARS, width=3).pack(side="left")
+    ttk.Label(fpay_row, text="years").pack(side="left", padx=4)
+    fbar = ttk.Frame(ff)
+    fbar.grid(row=2, column=0, columnspan=2, sticky="we", pady=(8, 0))
+    fgo = ttk.Button(fbar, text="Sign", state="disabled")
+    fgo.pack(side="right")
+    fst = dict(fas=[], rel=[])
+
+    def fpos(e, k):
+        return E.PRIMARY.get(e.positions(k)[0], "")
+
+    def ffill(*_):
+        flist.delete(0, "end")
+        frel.delete(0, "end")
+        fst["fas"], fst["rel"] = [], []
+        fgo.configure(state="disabled")
+        try:
+            e = editor()
+        except Exception as ex:
+            return say(f"Can't read that save: {ex}", "#a33")
+        for w_ in (fpay_l, fpay_row):
+            w_.grid() if not e.rosters else w_.grid_remove()
+        names = xclubs()
+        fclub_box.configure(values=names)
+        if fclub.get() not in names and names:
+            fclub.set(names[0])
+        t = fq.get().strip().lower()
+        fst["fas"] = [k for k in e.free_agents() if t in e.name(k).lower()][:400]
+        for k in fst["fas"]:
+            flist.insert("end", f"{fpos(e, k):3s}  {e.name(k)}")
+        say("" if fst["fas"] else "No free agents by that name in this save.")
+
+    def frel_fill(*_):
+        frel.delete(0, "end")
+        fst["rel"] = []
+        fgo.configure(state="disabled")
+        if not flist.curselection() or fclub.get() not in xclubs():
+            return
+        try:
+            e = editor()
+            k = fst["fas"][flist.curselection()[0]]
+            pit = e.positions(k)[0] in E.PITCHER
+            r = [k_ for k_ in e.roster(xclubs().index(fclub.get())) if k_ and (e.positions(k_)[0] in E.PITCHER) == pit]
+        except Exception as ex:
+            return say(f"Can't read that save: {ex}", "#a33")
+        fst["rel"] = sorted(r, key=lambda k_: (e.positions(k_)[0], e.name(k_)))
+        for k_ in fst["rel"]:
+            frel.insert("end", f"{fpos(e, k_):3s}  {e.name(k_)}")
+
+    def fsign():
+        if not flist.curselection() or not frel.curselection():
+            return say("Pick a free agent, and the player he takes the place of.", "#a33")
+        try:
+            e = editor()
+            k = fst["fas"][flist.curselection()[0]]
+            rel = fst["rel"][frel.curselection()[0]]
+            pay = years = None
+            if not e.rosters:
+                try:
+                    pay = round(float(fpay.get()) * 1_000_000)
+                except ValueError:
+                    return say("Nothing was changed: the pay is in millions a year, like 0.5.", "#a33")
+                years = number(fyears, "Years", E.MAX_YEARS)
+            e.sign(k, xclubs().index(fclub.get()), rel, pay, years, database().franchises if database() else None)
+            e.write(root, "Save Editor - free agent signed")
+        except Exception as ex:
+            return say(f"Nothing was changed: {ex}.", "#a33")
+        load_saves()
+        ffill()
+        say(f"{e.changed[-1]}. The old save is in Saves > Backups.", "#1a7f37")
+
+    flist.bind("<<ListboxSelect>>", frel_fill)
+    fclub_box.bind("<<ComboboxSelected>>", frel_fill)
+    frel.bind("<<ListboxSelect>>", lambda _: fgo.configure(state="normal" if frel.curselection() else "disabled"))
+    fent.bind("<Return>", ffill)
+    fgo.configure(command=fsign)
+    book.bind("<<NotebookTabChanged>>", lambda _: book.select() == str(ff) and ffill(), add="+")
 
     # ---- retired players ---------------------------------------------------------------------------------------
     rf = ttk.Frame(book, padding=10)
@@ -5318,7 +5443,7 @@ def save_editor_tool(frm, root, tk, ttk):
         try:
             e, old = editor(), E.open_save(sources[frombox.current()][1])
             _, gone = e.unretire(old, k)
-            e.write(root, f"Dynasty Save Editor - {n} brought back")
+            e.write(root, f"Save Editor - {n} brought back")
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
         load_saves()
@@ -5342,28 +5467,40 @@ def save_editor_tool(frm, root, tk, ttk):
     team_changer_refresh = team_changer_tool(tf, root, tk, ttk, shared=shared)
 
     def team_refresh():
+        if saves and box.current() >= 0 and saves[box.current()]["type"] == "Rosters":
+            return  # (its Budget and Team Changer tabs are hidden: a roster save has neither)
         for f in (budget_refresh, team_changer_refresh):
             if f:
                 f()
 
+    def kind_tabs():
+        """a roster save has players and rosters, no season: its dynasty-only tabs hidden"""
+        rost = bool(saves) and box.current() >= 0 and saves[box.current()]["type"] == "Rosters"
+        for f_ in (cf, rf, bf, tf):
+            book.tab(f_, state="hidden" if rost else "normal")
+        if rost and book.select() in (str(cf), str(rf), str(bf), str(tf)):
+            book.select(pf)
+
     def load_saves():
         old = box.get()
-        saves[:] = [s for s in S.list_saves(root) if s["type"] in ("Dynasty", "Owner Mode")]
-        labels = [f"{s['name']} ({when_text(s['when'])})" for s in saves]
+        saves[:] = [s for s in S.list_saves(root) if s["type"] in ("Dynasty", "Owner Mode", "Rosters")]
+        labels = [f"{s['name']} ({'Rosters, ' if s['type'] == 'Rosters' else ''}{when_text(s['when'])})"
+                  for s in saves]
         box.configure(values=labels)
         if old in labels:
             box.set(old)
         elif labels:
             box.current(0)
         else:
-            box.set("(no dynasty saves yet: start one and save it)")
+            box.set("(no dynasty or roster saves yet: start one and save it)")
         if old != box.get():
             load_sources()
+        kind_tabs()
         team_refresh()
 
     box.bind("<<ComboboxSelected>>", lambda _: (say(""), load_sources(), [(lst.delete(0, "end"), b.configure(
         state="disabled")) for lst, b in ((plist, psave), (alist, asave), (clist, csave), (nlist, nsave))],
-        team_refresh(), book.select() == str(xf) and xload()))
+        kind_tabs(), team_refresh(), book.select() == str(xf) and xload(), book.select() == str(ff) and ffill()))
     return lambda: (say(""), load_saves())
 
 

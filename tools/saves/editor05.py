@@ -258,14 +258,75 @@ class Editor:
         if not C.verify_xbox(self.file):
             raise EditError("that save's signature doesn't check out; it's left as it is")
         self.meta = C.parse_xbox(self.file)
-        if self.meta.get("typ") != "Dynasty":
-            raise EditError("players can be changed in dynasty saves (not owner mode yet); its Budget and Team Changer tabs "
-                            "work in both")
+        self.kind = self.meta.get("typ")
+        if self.kind not in ("Dynasty", "Rosters"):
+            raise EditError("players can be changed in dynasty and roster saves (not owner mode yet); its Budget and "
+                            "Team Changer tabs work in both")
         self.x = bytearray(self.meta["payload"])
-        self.save = N.read_save(self.file)
         self.changed = []
+        self.save = N.read_save(self.file) if self.kind == "Dynasty" else self._roster_save()
+
+    # ---- roster saves: the same player tables as a dynasty (the roster body is the first part of a dynasty's
+    # payload, 734 bytes on), but no season: its 126 teams' rosters start at 0x35F8 (after a u32 126), each a dynasty
+    # block's shape with a 44-byte tail (MVP-Roster-Toolkit-Native's FORMAT-REFERENCE; the walk ends at 0x12E69 as it
+    # says), the first 30 the big-league clubs in the franchises' order (each checked by its players' clubs)
+    @property
+    def rosters(self):
+        return self.kind == "Rosters"
+
+    def _roster_blocks(self):
+        x, o = self.x, 0x35F8
+        if struct.unpack_from("<I", x, o - 4)[0] != 126:
+            raise EditError("this roster save's teams aren't where they should be")
+        out = []
+        for _ in range(126):
+            out.append(o)
+            n = struct.unpack_from("<I", x, o + 292)[0]
+            p = o + 300 + 4 * n
+            for cap in (5, 3, 4, 2, 1):
+                p += cap
+                p += 8 + struct.unpack_from("<I", x, p)[0]
+            o = p + 44
+        out.append(o)
+        return out
+
+    def _roster_save(self):
+        """the parts of news05.read_save the editor uses, from a roster save: names, rosters (the 30 clubs' 25),
+        placed (every rostered player's team, 0-125)"""
+        names = {}
+        for k, row in self._rows().items():
+            if row < 3250:
+                r = _record(self.x, row)[1]
+                nm = (bytes(r[8:20]).split(b"\0")[0] + b" " + bytes(r[20:36]).split(b"\0")[0]).decode("latin-1").strip()
+                if nm:
+                    names[k] = nm
+        bl = self._roster_blocks()
+        placed, rosters = {}, {}
+        for i in range(126):
+            keys = [k for k in struct.unpack_from("<25I", self.x, bl[i] + 192) if k and k != 0xFFFFFFFF]
+            for k in keys:
+                placed[k] = i
+            if i < 30:
+                rosters[i] = keys
+        return dict(names=names, rosters=rosters, placed=placed, contracts={}, listed={}, games=[])
 
     # ---- players --------------------------------------------------------------------------------------------
+    # (where the tables are and which row each player has don't change with an edit: found once)
+    def _tg(self):
+        if "_tg_" not in self.__dict__:
+            self._tg_ = _tags(bytes(self.x))
+        return self._tg_
+
+    def _rows(self):
+        if "_rows_" not in self.__dict__:
+            self._rows_ = _key_rows(bytes(self.x))
+        return self._rows_
+
+    def _prows(self):
+        if "_prows_" not in self.__dict__:
+            self._prows_ = _pitch_rows(bytes(self.x))
+        return self._prows_
+
     def name(self, k):
         return self.save["names"].get(k, f"player {k}")
 
@@ -275,7 +336,7 @@ class Editor:
 
     # ---- pitches --------------------------------------------------------------------------------------------
     def _bits(self, k):
-        at = _pitch_rows(bytes(self.x)).get(k)
+        at = self._prows().get(k)
         if at is None:
             raise EditError(f"{self.name(k)} has no pitching record in this save")
         return at, int.from_bytes(self.x[at:at + 24], "little")
@@ -391,7 +452,7 @@ class Editor:
                 self.x[do:do + n] = ox[so:so + n]
             elif w != ("t", 8):
                 self.x[do:do + n] = bytes(n)  # (the other player's lines: cleared)
-        o, r = _record(bytes(self.x), _key_rows(x)[b])
+        o, r = _record(self.x, _key_rows(x)[b])
         _set_fields(r, f18=0, f19=0, f1E=0, f1F=0)  # (a free agent: no contract, not hurt)
         self.x[o:o + 60] = bytes(r[36:] + r[:36])
         old_group = dict(_history_groups(ox)[1]).get(k)
@@ -415,10 +476,12 @@ class Editor:
         if len(new) > len(x):
             raise EditError("the save has no room left for his history")
         self.x[:] = new + fill
+        for c_ in ("_tg_", "_rows_", "_prows_"):  # (the tables after it may have moved)
+            self.__dict__.pop(c_, None)
 
     # ---- contracts and ratings --------------------------------------------------------------------------------
     def _row(self, k):
-        row = _key_rows(bytes(self.x)).get(k)
+        row = self._rows().get(k)
         if row is None or row >= 3250:
             raise EditError(f"{self.name(k)} isn't in this save's player list")
         return row
@@ -428,7 +491,7 @@ class Editor:
 
     def contract(self, k):
         """(pay a year in dollars, years left with this season) or None: no contract"""
-        f = _fields(_record(bytes(self.x), self._row(k))[1])
+        f = _fields(_record(self.x, self._row(k))[1])
         return ((f["f18"] + 1) * 100_000, f["f19"]) if f["f19"] else None
 
     def set_contract(self, k, pay, years):
@@ -438,7 +501,7 @@ class Editor:
             raise EditError(f"the pay goes from $100K to ${MAX_PAY / 1e6:.1f}M a year")
         if not 1 <= years <= MAX_YEARS:
             raise EditError(f"a contract runs 1 to {MAX_YEARS} years")
-        o, r = _record(bytes(self.x), self._row(k))
+        o, r = _record(self.x, self._row(k))
         _set_fields(r, f18=round(pay / 100_000) - 1, f19=years)
         self.x[o:o + 60] = bytes(r[36:] + r[:36])
         pay = (round(pay / 100_000)) * 100_000
@@ -472,13 +535,13 @@ class Editor:
         return dict(team=BU.team_name(org), payroll=total, budget=budget, user=user)
 
     def _table(self, t, row):
-        o = _tags(bytes(self.x))[t] + 4 + 16 * row
+        o = self._tg()[t] + 4 + 16 * row
         return o, struct.unpack_from("<I", self.x, o)[0]
 
     def ratings(self, k):
         """{name: value} (RATINGS), as the game shows them"""
         row = self._row(k)
-        f = _fields(_record(bytes(self.x), row)[1])
+        f = _fields(_record(self.x, row)[1])
         out = {}
         for n, at, top in RATINGS:
             if isinstance(at, int):
@@ -489,7 +552,7 @@ class Editor:
 
     def set_ratings(self, k, **values):
         row = self._row(k)
-        o, r = _record(bytes(self.x), row)
+        o, r = _record(self.x, row)
         fields = {}
         for n, at, top in RATINGS:
             if n not in values:
@@ -514,13 +577,13 @@ class Editor:
     def positions(self, k):
         """(his position, his secondary position or None): codes as PRIMARY and SECONDARY have them (a pitcher's
         secondary is None: it's always the other role)"""
-        f = _fields(_record(bytes(self.x), self._row(k))[1])
+        f = _fields(_record(self.x, self._row(k))[1])
         p, s = f["f05"], f["f06"] & 15
         return p, (None if p in PITCHER or s == p else s)
 
     def set_positions(self, k, primary, secondary=None):
         """his position and secondary position (None: none); a pitcher's secondary is set to the other role"""
-        o, r = _record(bytes(self.x), self._row(k))
+        o, r = _record(self.x, self._row(k))
         f = _fields(r)
         was = f["f05"]
         if primary not in PRIMARY:
@@ -544,7 +607,7 @@ class Editor:
 
     def info(self, k):
         """{number, bats, throws, height, weight, born}: his player info (born a date, or None if he has none)"""
-        r = _record(bytes(self.x), self._row(k))[1]
+        r = _record(self.x, self._row(k))[1]
         f = _fields(r)
         b = (int.from_bytes(r, "little") >> 304) & 0x7FFF
         return dict(number=f["f04"], bats=f["f08"], throws=f["f09"], height=f["f02"] + 48, weight=f["f03"] + 100,
@@ -562,7 +625,7 @@ class Editor:
         days = (born - BORN_1).days + 1
         if not 1 <= days < 0x8000 or not 15 <= self._year() - born.year <= 55:
             raise EditError("the birth date makes him younger than 15 or older than 55")
-        o, r = _record(bytes(self.x), self._row(k))
+        o, r = _record(self.x, self._row(k))
         _set_fields(r, f04=number, f08=bats, f09=throws, f02=height - 48, f03=weight - 100)
         bits = int.from_bytes(r, "little") & ~(0x7FFF << 304) | (days << 304)
         r[:] = bits.to_bytes(60, "little")
@@ -578,6 +641,8 @@ class Editor:
     # for hitters and pitchers for pitchers. Each trade goes into the game's log of its last 30 (each side: up to 3
     # keys, u8 count + 3 pad, the club's franchise key; u16 the day), as the game's own trades are.
     def _blocks(self):
+        if self.rosters:
+            return self._roster_blocks()
         import dynasty05 as DY
         with DY._in_lib():
             import xb2gc as X
@@ -595,7 +660,7 @@ class Editor:
         marks = [m.start() for m in re.finditer(re.escape(N.MARKER), x)]
         return marks[2] + 4 + 16 + 28 * sum(N.SCHED_CAPS)
 
-    def trade(self, a, keys_a, b, keys_b, franchise_keys):
+    def trade(self, a, keys_a, b, keys_b, franchise_keys=None):
         """club a sends keys_a to club b for keys_b (clubs 0-29; franchise_keys: the 30 clubs' keys, the database's
         franchises, for the log)"""
         if a == b or not (0 <= a < 30 and 0 <= b < 30):
@@ -628,6 +693,13 @@ class Editor:
                 for i in range(min(n, 64)):
                     if struct.unpack_from("<I", x, o + 300 + 4 * i)[0] == out_:
                         struct.pack_into("<I", x, o + 300 + 4 * i, in_)
+        if self.rosters:  # (no season: no trading blocks, no trade log)
+            self.save["rosters"] = {i: self.roster(i) for i in range(30)}
+            self.save["placed"].update({k: b for k in keys_a})
+            self.save["placed"].update({k: a for k in keys_b})
+            self.changed.append("trade: " + ", ".join(self.name(k) for k in keys_a) + " for " +
+                                ", ".join(self.name(k) for k in keys_b))
+            return
         for club, gone in ((a, keys_a), (b, keys_b)):  # (off the trading block he was on)
             t = blocks[club + 1] - 45
             on = [k for k in struct.unpack_from("<3I", x, t + 1) if k and k not in gone]
@@ -656,9 +728,21 @@ class Editor:
     CSV_PITCH = ("Stamina", "Fastball control", "Fastball velocity")
 
     def _csv_rows(self):
-        """{key: {column: value}}: the values the CSV has, from the save's own tables (as ratings() gives them)"""
+        """{key: {column: value}}: the values the CSV has, from the save's own tables (as ratings() gives them; a
+        roster save's from ratings() and pitches() themselves)"""
         s = self.save
         out = {}
+        if self.rosters:
+            for k in s["names"]:
+                try:
+                    row = {RATING_NAMES[n]: v for n, v in self.ratings(k).items()}
+                except EditError:
+                    continue
+                p = self.pitches(k) if self.positions(k)[0] in PITCHER else None
+                if p:
+                    row.update(zip(self.CSV_PITCH, (p["stamina"], p["fastball"]["control"], p["fastball"]["velocity"])))
+                out[k] = row
+            return out
         for k in s["names"]:
             if k not in s["ratings"] or k not in s["fielding"]:
                 continue
@@ -681,7 +765,7 @@ class Editor:
             w = csv.writer(f)
             w.writerow(cols)
             for k in sorted(rows, key=lambda k: (on.get(k, 99), s["names"][k])):
-                code = s["pos_codes"].get(k)
+                code = s["pos_codes"].get(k) if "pos_codes" in s else self.positions(k)[0]
                 w.writerow([f"{k:08X}", s["names"][k], (club(on[k]) if club else on[k] + 1) if k in on else "",
                             PRIMARY.get(code, "")] + [rows[k].get(c, "") for c in cols[4:]])
         return len(rows)
@@ -741,6 +825,90 @@ class Editor:
             self.changed.append(f"ratings from a spreadsheet: {changed} player{'s' if changed != 1 else ''}")
         return changed, notes
 
+    # ---- names ----------------------------------------------------------------------------------------------------
+    # his first and last name: record bytes 8-19 and 20-35 as the layout reads it, Latin-1 with a 0 after (11 and 15
+    # letters at most). The key stays: a name isn't where the game finds him
+    def set_name(self, k, first, last):
+        first, last = first.strip(), last.strip()
+        if not last:
+            raise EditError("he needs a last name")
+        for part, most in ((first, 11), (last, 15)):
+            if len(part) > most:
+                raise EditError(f"\"{part}\" is too long: a first name has 11 letters at most, a last name 15")
+            if any(c in part for c in ",;\n") or not all(ord(c) < 256 for c in part):
+                raise EditError(f"\"{part}\" has a letter the game can't show")
+        o, r = _record(self.x, self._row(k))
+        old = self.name(k)
+        r[8:20] = first.encode("latin-1").ljust(12, b"\0")
+        r[20:36] = last.encode("latin-1").ljust(16, b"\0")
+        self.x[o:o + 60] = bytes(r[36:] + r[:36])
+        self.save["names"][k] = f"{first} {last}".strip()
+        self.changed.append(f"{old} renamed {self.save['names'][k]}")
+
+    def first_last(self, k):
+        r = _record(self.x, self._row(k))[1]
+        return tuple(bytes(r[a:b]).split(b"\0")[0].decode("latin-1") for a, b in ((8, 20), (20, 36)))
+
+    # ---- free agents ----------------------------------------------------------------------------------------------
+    # A free agent: a named player on no team and no injured list (the nameless ones are the game's spares). Signing
+    # one puts him in the roster slot of a player the club lets go, as a trade does (the lineups and pitching rings
+    # name slots, and a club's lists stay their length): a hitter for a hitter, a pitcher for a pitcher. In a dynasty
+    # he gets a contract, the one let go has none, and the signing goes into the game's log of roster moves (60 x 10
+    # B: key, the club's key, u16 day), as the game's own do
+    def free_agents(self):
+        placed = self.save["placed"]
+        return sorted((k for k in self.save["names"] if k not in placed and k not in self.save.get("listed", {})
+                       and self._rows().get(k, 3250) < 3250), key=lambda k: self.name(k))
+
+    def sign(self, k, club, release, pay=None, years=None, franchise_keys=None):
+        if k not in self.free_agents():
+            raise EditError(f"{self.name(k)} isn't a free agent")
+        if not 0 <= club < 30:
+            raise EditError("pick a big-league club")
+        r = self.roster(club)
+        if release not in r:
+            raise EditError(f"{self.name(release)} isn't on that club's 25")
+        pit = lambda k_: self.positions(k_)[0] in PITCHER
+        if pit(k) != pit(release):
+            raise EditError("a hitter takes a hitter's place and a pitcher a pitcher's (he takes the roster spot, and "
+                            "with it the lineup or rotation place)")
+        if not self.rosters and not (pay and years):
+            raise EditError("give him a contract: pay and years")
+        o = self._blocks()[club]
+        x = self.x
+        slot = list(struct.unpack_from("<25I", x, o + 192)).index(release)
+        struct.pack_into("<I", x, o + 192 + 4 * slot, k)
+        n = struct.unpack_from("<I", x, o + 292)[0]
+        for i in range(min(n, 64)):
+            if struct.unpack_from("<I", x, o + 300 + 4 * i)[0] == release:
+                struct.pack_into("<I", x, o + 300 + 4 * i, k)
+        self.save["placed"][k] = self.save["placed"].pop(release)
+        self.save["rosters"][club] = self.roster(club)
+        if not self.rosters:
+            ro, rr = _record(self.x, self._row(release))
+            _set_fields(rr, f18=0, f19=0)  # (let go: a free agent, no contract)
+            self.x[ro:ro + 60] = bytes(rr[36:] + rr[:36])
+            self.save["contracts"].pop(release, None)
+            self.set_contract(k, pay, years)
+            self.changed.pop()
+            self.save["contracts"][k] = (round(pay / 100_000) * 100_000, years)
+            t = self._blocks()[club + 1] - 45  # (off the trading block, if he was on it)
+            on = [k_ for k_ in struct.unpack_from("<3I", x, t + 1) if k_ and k_ != release]
+            struct.pack_into("<3I", x, t + 1, *(on + [0, 0, 0])[:3])
+            w = self._wire_at()
+            mc = struct.unpack_from("<I", x, w + 4)[0]
+            games = self.save.get("games") or []
+            played = [g["day"] for g in games if g["played"]]
+            today = max(played) if played else (min(g["day"] for g in games) - 1 if games else 0)
+            base = w + 1272
+            if mc >= 60:
+                x[base:base + 590] = x[base + 10:base + 600]
+                mc = 59
+            struct.pack_into("<IIH", x, base + 10 * mc, k, franchise_keys[club], today)
+            struct.pack_into("<I", x, w + 4, mc + 1)
+        self.changed.append(f"{self.name(k)} signed, {self.name(release)} let go" +
+                            (f" ({'$%.1fM' % (round(pay / 100_000) / 10)} x {years})" if pay and years else ""))
+
     def _year(self):
         """the save's season (its first game's year; this year if it can't tell)"""
         try:
@@ -752,7 +920,7 @@ class Editor:
 
     def injury(self, k):
         """(kind, days left), or None: healthy"""
-        f = _fields(_record(bytes(self.x), self._row(k))[1])
+        f = _fields(_record(self.x, self._row(k))[1])
         return (f["f1E"], f["f1F"]) if f["f1F"] else None
 
     def set_injury_days(self, k, days):
@@ -764,7 +932,7 @@ class Editor:
             raise EditError("the days left are 0 to 255")
         if days == inj[1]:
             return
-        o, r = _record(bytes(self.x), self._row(k))
+        o, r = _record(self.x, self._row(k))
         _set_fields(r, f1E=inj[0] if days else 0, f1F=days)
         self.x[o:o + 60] = bytes(r[36:] + r[:36])
         sus = inj[0] == SUSPENSION
@@ -841,6 +1009,16 @@ class Editor:
         fixed = self.settle_stamina()
         if fixed:
             self.changed.append("current stamina brought down to the rating: " + ", ".join(fixed))
+        if self.rosters:  # (signed as rosters05 signs the roster saves it writes, and read back)
+            import rosters05 as R
+            out = bytearray(self.file[:R.XBOX_HEAD]) + self.x
+            out[:40] = R.signatures(out)
+            try:
+                if R.read(bytes(out)).body != bytes(self.x):
+                    raise R.RosterError("it didn't read back the same")
+            except R.RosterError as e:
+                raise EditError(f"the changed roster save didn't check out ({e}); nothing written")
+            return bytes(out)
         C, _ = S._lib()
         out = C.build_xbox(self.file, dict(name=self.meta["name"], typ=self.meta["typ"], flags=self.meta["flags"],
                                            payload=bytes(self.x)))
@@ -856,7 +1034,8 @@ class Editor:
         with open(dat + ".part", "wb") as f:
             f.write(out)
         os.replace(dat + ".part", dat)
-        self.note_edits(root)
+        if not self.rosters:
+            self.note_edits(root)
         return b
 
 
@@ -870,6 +1049,8 @@ def compare(old, new, club=None):
     contract, ratings, pitching, positions, player info and injury. club(franchise index) names a club (else "club
     7"). Day-to-day things (stats, the days left on an injury) are left out."""
     a, b = Editor(old), Editor(new)
+    if a.rosters or b.rosters:
+        raise EditError("comparing is for dynasty saves")
     sa, sb = a.save, b.save
     club = club or (lambda i: f"club {i + 1}")
     where = lambda s: {k: i for i, ks in s["rosters"].items() for k in ks}
@@ -882,6 +1063,8 @@ def compare(old, new, club=None):
         if k not in sa["names"]:
             continue
         ch = []
+        if sa["names"][k] != name:
+            ch.append(f"renamed from {sa['names'][k]}")
         if wa.get(k) != wb.get(k):
             ch.append(f"club {club(wa[k]) if k in wa else 'none (minors or free agent)'} to "
                       f"{club(wb[k]) if k in wb else 'none (minors or free agent)'}")

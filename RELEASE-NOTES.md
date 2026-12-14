@@ -6,6 +6,9 @@
 - **Players of the Month:** now its own story: each league's player and pitcher of the month with their month in full and their season so far, the runners-up, and the month's best and worst clubs. Fixed: in a short season whose schedule skips a month, the month after the gap was counted from the start of the season. Hitters are now ranked by runs created, so a big month beats a hot handful of at-bats (Players of the Week too).
 
 ## Launcher
+- **Dynasty/Roster Save Editor:** the Dynasty Save Editor now opens roster saves too, and is renamed to match. Pick a roster save and the Pitching, Ratings, Player Info, Trade and Free Agents tabs work on it, along with exporting and importing ratings. The dynasty-only tabs are hidden.
+- **Save Editor, names:** change a player's first and last name on the Player Info tab, in a dynasty or a roster save.
+- **Save Editor, Free Agents:** sign a free agent to a big-league club. He takes the roster spot of a player the club lets go (a hitter for a hitter, a pitcher for a pitcher). In a dynasty you give him a contract, the player let go becomes a free agent, and the signing goes into the game's transactions, so League News reports it.
 - **Save Editor, Player Info:** a new tab for a player's number, bats, throws, height, weight and birth date, and his injury: change the days left, or Heal him (Lift suspension for a suspended player). A healed player stays on the injured list until you activate him in the game.
 - **Save Editor, Trade:** trade up to three players a side between two big-league clubs. Hitters go for hitters and pitchers for pitchers, and each takes the other's spot in the lineup or rotation. It goes into the game's trade log, so the game and League News show it as a trade.
 - **Save Editor, ratings by spreadsheet:** export every player's ratings to a CSV, change them in a spreadsheet, and import it back. Only the ratings you changed are written.
