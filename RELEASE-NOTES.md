@@ -6,6 +6,10 @@
 - **Players of the Month:** now its own story: each league's player and pitcher of the month with their month in full and their season so far, the runners-up, and the month's best and worst clubs. Fixed: in a short season whose schedule skips a month, the month after the gap was counted from the start of the season. Hitters are now ranked by runs created, so a big month beats a hot handful of at-bats (Players of the Week too).
 
 ## Launcher
+- **Save Editor, Player Info:** a new tab for a player's number, bats, throws, height, weight and birth date, and his injury, with a Heal button (suspensions too).
+- **Save Editor, Trade:** trade up to three players a side between two big-league clubs. Hitters go for hitters and pitchers for pitchers, and each takes the other's spot in the lineup or rotation. It goes into the game's trade log, so the game and League News show it as a trade.
+- **Save Editor, ratings by spreadsheet:** export every player's ratings to a CSV, change them in a spreadsheet, and import it back. Only the ratings you changed are written.
+- **Compare a backup:** in Saves > Backups, pick a save and Compare with now to see what changed for each player since then: clubs, contracts, ratings, positions, player info and injuries.
 - **Save Editor, positions:** change a player's position and secondary position, like the game's Edit Player screen. Position players' positions are on the Ratings tab (with the secondary positions the game offers: any other position, OF, IF or UTIL), and a pitcher's position, SP or RP, is on the Pitching tab.
 - **Settings save automatically:** Display, Graphics, Audio and Dynasty Adjustments now save as soon as you change something, so there's no Save button to forget. A resolution you type saves once you stop typing.
 - **Low res pixels:** Sharp pixels is now called Low res pixels, since it was being turned on for a sharper picture when it does the opposite. It draws the game at the console's own low resolution (720 in Xbox 720p mode, otherwise 480) with blocky pixels. The Display settings now say when the render scale isn't being used because it's on, and the log shows the size the game is drawn at.

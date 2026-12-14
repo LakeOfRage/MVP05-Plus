@@ -4855,6 +4855,49 @@ def save_editor_tool(frm, root, tk, ttk):
     asave = ttk.Button(abar, text="Save ratings", state="disabled")
     asave.pack(side="right")
 
+    def club_name(i):
+        db_ = database()
+        return db_.club(db_.franchises[i]) if db_ else str(i + 1)
+
+    def a_export():
+        """every player's ratings to a CSV, to change in a spreadsheet and bring back"""
+        from tkinter import filedialog
+        try:
+            e = editor()
+        except Exception as ex:
+            return say(f"Can't read that save: {ex}", "#a33")
+        p = filedialog.asksaveasfilename(title="Export ratings", defaultextension=".csv", initialfile="ratings.csv",
+                                         filetypes=[("CSV", "*.csv")])
+        if not p:
+            return
+        try:
+            n = e.export_csv(p, club_name)
+        except OSError as ex:
+            return say(f"Couldn't write it: {ex}", "#a33")
+        say(f"{n} players' ratings exported. Change them in a spreadsheet, then Import ratings.", "#1a7f37")
+
+    def a_import():
+        from tkinter import filedialog
+        p = filedialog.askopenfilename(title="Import ratings", filetypes=[("CSV", "*.csv")])
+        if not p:
+            return
+        try:
+            e = editor()
+            n, notes = e.import_csv(p)
+            if n:
+                e.write(root, "Dynasty Save Editor - ratings from a spreadsheet")
+        except Exception as ex:
+            return say(f"Nothing was changed: {ex}.", "#a33")
+        if n:
+            load_saves()
+        left = f" {len(notes)} row{'s' if len(notes) != 1 else ''} skipped: " + "; ".join(notes[:3]) + \
+            ("..." if len(notes) > 3 else "") + "." if notes else ""
+        say((f"Ratings changed for {n} player{'s' if n != 1 else ''}. The old save is in Saves > Backups." if n else
+             "No ratings were different from the save's: nothing changed.") + left, "#1a7f37" if n else "#8a5a00")
+
+    ttk.Button(abar, text="Export all ratings…", command=a_export).pack(side="left")
+    ttk.Button(abar, text="Import ratings…", command=a_import).pack(side="left", padx=6)
+
     def ashow(*_):
         k = achosen()
         if k is None:
@@ -4897,6 +4940,106 @@ def save_editor_tool(frm, root, tk, ttk):
     alist.bind("<<ListboxSelect>>", ashow)
     alist.bind("<<Cleared>>", lambda _: asave.configure(state="disabled"))
     asave.configure(command=asave_go)
+
+    # ---- player info -----------------------------------------------------------------------------------------
+    # (the Edit Player screen's info: number, bats, throws, height, weight, born; and his injury, healed here)
+    nf = ttk.Frame(book, padding=10)
+    book.add(nf, text="Player Info")
+    nf.columnconfigure(1, weight=1)
+    nlist, nfound, nchosen, _ = finder(nf, "Player", lambda e, k: True)
+    ngrid = ttk.Frame(nf)
+    ngrid.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
+    num, bats, throws, ft, inch, wt, born = (tk.StringVar() for _ in range(7))
+    BATS, THROWS = {"Right": 0, "Left": 1, "Switch": 2}, {"Right": 0, "Left": 1}
+    cells = (("Number", ttk.Spinbox(ngrid, textvariable=num, from_=0, to=99, width=5)),
+             ("Bats", ttk.Combobox(ngrid, textvariable=bats, values=list(BATS), state="readonly", width=7)),
+             ("Throws", ttk.Combobox(ngrid, textvariable=throws, values=list(THROWS), state="readonly", width=7)),
+             ("Weight (lb)", ttk.Spinbox(ngrid, textvariable=wt, from_=120, to=350, width=5)),
+             ("Born (YYYY-MM-DD)", ttk.Entry(ngrid, textvariable=born, width=12)))
+    for i, (t, w_) in enumerate(cells):
+        ttk.Label(ngrid, text=t).grid(row=i, column=0, sticky="w", padx=(4, 8), pady=1)
+        w_.grid(row=i, column=1, sticky="w", pady=1)
+    ttk.Label(ngrid, text="Height").grid(row=0, column=2, sticky="w", padx=(30, 8))
+    hrow = ttk.Frame(ngrid)
+    hrow.grid(row=0, column=3, sticky="w")
+    ttk.Spinbox(hrow, textvariable=ft, from_=5, to=7, width=3).pack(side="left")
+    ttk.Label(hrow, text="ft").pack(side="left", padx=(2, 8))
+    ttk.Spinbox(hrow, textvariable=inch, from_=0, to=11, width=3).pack(side="left")
+    ttk.Label(hrow, text="in").pack(side="left", padx=2)
+    ttk.Label(ngrid, text="Injury").grid(row=1, column=2, sticky="w", padx=(30, 8))
+    hurt_lbl = ttk.Label(ngrid, text="")
+    hurt_lbl.grid(row=1, column=3, sticky="w")
+    heal_b = ttk.Button(ngrid, text="Heal", state="disabled")
+    heal_b.grid(row=2, column=3, sticky="w")
+    nbar = ttk.Frame(nf)
+    nbar.grid(row=3, column=0, columnspan=2, sticky="we", pady=(8, 0))
+    nsave = ttk.Button(nbar, text="Save player info", state="disabled")
+    nsave.pack(side="right")
+
+    def hurt_text(inj):
+        if not inj:
+            return "Healthy"
+        db_ = database()
+        what = (getattr(db_, "injuries", {}) or {}).get(inj[0]) or "" if db_ else ""
+        days = f"{inj[1]} day{'s' if inj[1] != 1 else ''} left"
+        return f"{what[:1].upper() + what[1:]}, {days}" if what else days
+
+    def nshow(*_):
+        k = nchosen()
+        if k is None:
+            return
+        try:
+            e = editor()
+            i, inj = e.info(k), e.injury(k)
+        except Exception as ex:
+            return say(f"Can't read that save: {ex}", "#a33")
+        st["nk"] = k
+        num.set(i["number"])
+        bats.set(next(n for n, v in BATS.items() if v == i["bats"]))
+        throws.set(next(n for n, v in THROWS.items() if v == i["throws"]))
+        ft.set(i["height"] // 12)
+        inch.set(i["height"] % 12)
+        wt.set(i["weight"])
+        born.set(i["born"].isoformat() if i["born"] else "")
+        hurt_lbl.configure(text=hurt_text(inj))
+        heal_b.configure(state="normal" if inj else "disabled")
+        nsave.configure(state="normal")
+
+    def nsave_go():
+        import datetime
+        try:
+            e = editor()
+            k = st["nk"]
+            try:
+                b_ = datetime.date.fromisoformat(born.get().strip())
+            except ValueError:
+                return say("Nothing was changed: the birth date is year-month-day, like 1975-11-18.", "#a33")
+            e.set_info(k, number(num, "Number"), BATS[bats.get()], THROWS[throws.get()],
+                       12 * number(ft, "Height") + number(inch, "Height"), number(wt, "Weight", 999), b_)
+            e.write(root, "Dynasty Save Editor - player info")
+        except Exception as ex:
+            return say(f"Nothing was changed: {ex}.", "#a33")
+        load_saves()
+        nshow()
+        say(f"Saved {e.name(k)}'s player info. The old save is in Saves > Backups.", "#1a7f37")
+
+    def heal_go():
+        try:
+            e = editor()
+            k = st["nk"]
+            e.heal(k)
+            e.write(root, "Dynasty Save Editor - heal")
+        except Exception as ex:
+            return say(f"Nothing was changed: {ex}.", "#a33")
+        load_saves()
+        nshow()
+        say(f"{e.name(k)} is healed. If he's on the injured list, activate him in the game. The old save is in "
+            "Saves > Backups.", "#1a7f37")
+
+    nlist.bind("<<ListboxSelect>>", nshow)
+    nlist.bind("<<Cleared>>", lambda _: (nsave.configure(state="disabled"), heal_b.configure(state="disabled")))
+    nsave.configure(command=nsave_go)
+    heal_b.configure(command=heal_go)
 
     # ---- contracts -------------------------------------------------------------------------------------------
     cf = ttk.Frame(book, padding=10)
@@ -5007,6 +5150,81 @@ def save_editor_tool(frm, root, tk, ttk):
     clist.bind("<<ListboxSelect>>", cshow)
     clist.bind("<<Cleared>>", lambda _: csave.configure(state="disabled"))
     csave.configure(command=csave_go)
+
+    # ---- trade ---------------------------------------------------------------------------------------------------
+    # (two big-league clubs, up to three players a side; hitters for hitters and pitchers for pitchers, each taking
+    # the other's roster spot; into the game's trade log, so the game and League News have it as a trade)
+    xf = ttk.Frame(book, padding=10)
+    book.add(xf, text="Trade")
+    xsides = []
+    for c in range(2):
+        xf.columnconfigure(c, weight=1)
+        side = ttk.Frame(xf)
+        side.grid(row=0, column=c, sticky="nw", padx=(0, 16))
+        club = tk.StringVar()
+        cbox = ttk.Combobox(side, textvariable=club, state="readonly", width=22)
+        cbox.pack(anchor="w")
+        lst = tk.Listbox(side, height=14, width=30, selectmode="multiple", exportselection=False)
+        lst.pack(anchor="w", pady=(4, 0))
+        xsides.append(dict(club=club, box=cbox, lst=lst, keys=[]))
+    ttk.Label(xf, foreground="#666", wraplength=560, justify="left", text=(
+        "Pick up to three players a side. Hitters go for hitters and pitchers for pitchers, and each takes the other's "
+        "spot in the lineup or rotation: check your lineups in the game.")).grid(
+        row=1, column=0, columnspan=2, sticky="w", pady=(6, 0))
+    xbar = ttk.Frame(xf)
+    xbar.grid(row=2, column=0, columnspan=2, sticky="we", pady=(8, 0))
+    xgo = ttk.Button(xbar, text="Make trade")
+    xgo.pack(side="right")
+
+    def xclubs():
+        db_ = database()
+        return [db_.club(k) for k in db_.franchises[:30]] if db_ else []
+
+    def xfill(i):
+        sd = xsides[i]
+        sd["lst"].delete(0, "end")
+        sd["keys"] = []
+        names = xclubs()
+        if sd["club"].get() not in names:
+            return
+        try:
+            e = editor()
+            keys = [k for k in e.roster(names.index(sd["club"].get())) if k and k != 0xFFFFFFFF]
+        except Exception as ex:
+            return say(f"Can't read that save: {ex}", "#a33")
+        pos = lambda k: E.PRIMARY.get(e.positions(k)[0], "")
+        keys.sort(key=lambda k: (e.positions(k)[0] in E.PITCHER, e.positions(k)[0], e.name(k)))
+        sd["keys"] = keys
+        for k in keys:
+            sd["lst"].insert("end", f"{pos(k):3s}  {e.name(k)}")
+
+    def xload():
+        names = xclubs()
+        for i, sd in enumerate(xsides):
+            sd["box"].configure(values=names)
+            if sd["club"].get() not in names and names:
+                sd["club"].set(names[i])
+            xfill(i)
+
+    for i, sd in enumerate(xsides):
+        sd["box"].bind("<<ComboboxSelected>>", lambda _, i=i: xfill(i))
+
+    def xtrade():
+        names = xclubs()
+        picks = [[sd["keys"][j] for j in sd["lst"].curselection()] for sd in xsides]
+        try:
+            e = editor()
+            a, b = (names.index(sd["club"].get()) for sd in xsides)
+            e.trade(a, picks[0], b, picks[1], database().franchises)
+            e.write(root, "Dynasty Save Editor - trade")
+        except Exception as ex:
+            return say(f"Nothing was changed: {ex}.", "#a33")
+        load_saves()
+        xload()
+        say(e.changed[-1][7:].replace(" for ", " traded for ", 1) + ". The old save is in Saves > Backups.", "#1a7f37")
+
+    xgo.configure(command=xtrade)
+    book.bind("<<NotebookTabChanged>>", lambda _: book.select() == str(xf) and xload(), add="+")
 
     # ---- retired players ---------------------------------------------------------------------------------------
     rf = ttk.Frame(book, padding=10)
@@ -5128,7 +5346,8 @@ def save_editor_tool(frm, root, tk, ttk):
         team_refresh()
 
     box.bind("<<ComboboxSelected>>", lambda _: (say(""), load_sources(), [(lst.delete(0, "end"), b.configure(
-        state="disabled")) for lst, b in ((plist, psave), (alist, asave), (clist, csave))], team_refresh()))
+        state="disabled")) for lst, b in ((plist, psave), (alist, asave), (clist, csave), (nlist, nsave))],
+        team_refresh(), book.select() == str(xf) and xload()))
     return lambda: (say(""), load_saves())
 
 
@@ -5423,8 +5642,8 @@ def backups_tab(frm, root, tk, ttk, refresh_current):
     import settings as ST
 
     ttk.Label(frm, wraplength=520, justify="left", text=(
-        "A backup is made each time the game starts. Open a date and pick the save to restore. Click the date to "
-        "restore every save from that date.")).grid(
+        "A backup is made each time the game starts. Open a date and pick the save to restore, or to compare with "
+        "the save now. Click the date to restore every save from that date.")).grid(
         row=1, column=0, sticky="w", pady=(0, 8))
     tree = ttk.Treeview(frm, columns=("state",), show="tree headings", height=10, selectmode="extended")
     tree.heading("#0", text="Backed up / save")
@@ -5504,13 +5723,63 @@ def backups_tab(frm, root, tk, ttk, refresh_current):
         if ST.read(root).get("save_backups") != n:
             ST.write(root, {"save_backups": n})
 
+    def do_compare():
+        """a dynasty save in this backup against the same save now: what changed for each player"""
+        sel = [rows[i] for i in tree.selection() if rows[i][0] == "save"]
+        if len(sel) != 1:
+            messagebox.showinfo("Save backups", "Open a date and pick one save under it first.")
+            return
+        _, b, sv = sel[0]
+        now = B.save_folders(os.path.join(root, "hdd")).get(sv["id"])
+        if not now:
+            messagebox.showinfo("Save backups", f"\"{sv['name']}\" isn't in your saves now: nothing to compare.")
+            return
+        frm.winfo_toplevel().config(cursor="watch")
+        frm.update_idletasks()
+        try:
+            import editor05 as E
+            import news05 as N
+            try:
+                db = N.Database(root)
+                club = lambda i: db.club(db.franchises[i])
+            except Exception:
+                club = None
+            res = E.compare(sv["path"], now, club)
+        except Exception as e:
+            messagebox.showinfo("Save backups", f"Can't compare \"{sv['name']}\": {e}\n\n(Comparing works for "
+                                                "dynasty and owner mode saves.)")
+            return
+        finally:
+            frm.winfo_toplevel().config(cursor="")
+        win = tk.Toplevel(frm.winfo_toplevel())
+        win.title(f"{sv['name']}: {when_text(b['when'])} to now")
+        win.transient(frm.winfo_toplevel())
+        f = ttk.Frame(win, padding=12)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, wraplength=560, justify="left", text=(
+            f"What changed for each player from the backup of {when_text(b['when'])} to the save now: clubs, "
+            "contracts, ratings, positions, player info and injuries (not stats).")).pack(anchor="w", pady=(0, 6))
+        t = tk.Text(f, width=80, height=22, wrap="word", relief="flat", background="#f4f4f4")
+        t.pack(fill="both", expand=True)
+        t.tag_configure("name", font=("Segoe UI", 9, "bold"))
+        for name, ch in res:
+            t.insert("end", name + "\n", "name")
+            t.insert("end", "    " + "; ".join(ch) + "\n")
+        if not res:
+            t.insert("end", "Nothing changed for any player.")
+        t.configure(state="disabled")
+        ttk.Button(f, text="Close", command=win.destroy).pack(anchor="e", pady=(8, 0))
+        centre(win)
+
     bar = ttk.Frame(frm)
     bar.grid(row=3, column=0, sticky="we", pady=(8, 0))
     ttk.Button(bar, text="Restore…", command=do_restore).pack(side="left")
+    ttk.Button(bar, text="Compare with now…", command=do_compare).pack(side="left", padx=6)
 
     def backup_menu(iid):
         kind, b, sv = rows[iid]
-        return [("Restore…", do_restore), ("Open folder", lambda: open_in_explorer(sv["path"] if sv else b["path"]))]
+        return [("Restore…", do_restore)] + ([("Compare with now…", do_compare)] if sv else []) + \
+            [("Open folder", lambda: open_in_explorer(sv["path"] if sv else b["path"]))]
     right_click_menu(tree, backup_menu)
     ttk.Label(bar, text="Keep").pack(side="left", padx=(16, 4))
     kb = ttk.Combobox(bar, textvariable=keep, values=choices, state="readonly", width=6)

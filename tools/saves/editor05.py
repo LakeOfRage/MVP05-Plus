@@ -22,6 +22,18 @@
   Editor.positions(key) / set_positions(key, primary, secondary)
                                         his position and his secondary one, as the codes PRIMARY and SECONDARY name;
                                         a hitter stays a hitter and a pitcher a pitcher (a starter or a reliever)
+  Editor.info(key) / set_info(key, number, bats, throws, height, weight, born)
+                                        his uniform number, bats (0 R, 1 L, 2 S), throws (0 R, 1 L), height in
+                                        inches, weight in pounds and birth date (a datetime.date)
+  Editor.injury(key) / heal(key)        his injury, (kind, days left) or None; heal clears it (he stays on his
+                                        club's injured list until it activates him, as after any injury)
+  Editor.roster(club) / trade(club_a, keys_a, club_b, keys_b)
+                                        a big-league club's 25 (club: 0-29, the franchises' order), and a trade between
+                                        two of them, up to three players a side: hitters for hitters and pitchers for
+                                        pitchers in equal numbers, each taking the other's roster slot
+  Editor.export_csv(path, club) / import_csv(path)
+                                        every player's ratings (and a pitcher's stamina and fastball) to a CSV file,
+                                        and a CSV like it back: the rows that differ, matched by key (or by name)
   Editor.set_pitching(key, stamina, control, velocity)
                                         a pitcher's stamina and his fastball's control and velocity (0-100)
   Editor.write(root, why)               the changed save signed and written, backed up first (Saves > Backups); the
@@ -31,6 +43,7 @@ Where it is (FORMAT_NOTES.md, "Pitch types and movement"): the 20-byte pitching 
 key list in tagged region 16-17, by that list's row. Pitches 2-5 are 25 bits each from bit 64 (movement 7 bits,
 control at +7, velocity at +14), each pitch's type in the four bits at 59, 85, 110 and 135.
 """
+import datetime
 import os
 import struct
 
@@ -97,6 +110,13 @@ def second_choices(primary, current=None):
     """the secondary positions the game offers a position player at this position (and the one he has, a DH)"""
     return [c for c in SECOND_CHOICES if c != primary] + ([current] if current == 9 and primary != 9 else [])
 PITCHER = (0, 10)
+# the Edit Player screen's player info, in the same record (checked against the database's own columns for 2,921
+# players, and real players): f04 his number (column 2: Sweeney 29, Jeter 2, Pujols 5), f08 bats (column 3: 0 R, 1 L,
+# 2 S: Figgins and Teixeira 2, Damon and Ortiz 1), f09 throws (column 4), f02 height (inches over 48: Sweeney 6'3"),
+# f03 weight (pounds over 100: Sweeney 225, Figgins 160), bits 304-318 his birth date (column 45, days with 1 the
+# first of January 1948: Damon 1973-11-05, Ortiz 1975-11-18, Jeter 1974-06-26)
+BATS, THROWS = ("R", "L", "S"), ("R", "L")
+BORN_1 = datetime.date(1948, 1, 1)
 MAX_PAY = 256 * 100_000  # (f18 is 8 bits: $100,000 to $25.6M)
 MAX_YEARS = 5  # (f19 has room for 7; the game's own deals run 1-5 years, and no save has shown more than 4 left)
 
@@ -519,6 +539,227 @@ class Editor:
         both = PRIMARY[primary] + ("" if primary in PITCHER or sec == primary else f", {SECONDARY[sec]} second")
         self.changed.append(f"{self.name(k)}: position set to {both}")
 
+    def info(self, k):
+        """{number, bats, throws, height, weight, born}: his player info (born a date, or None if he has none)"""
+        r = _record(bytes(self.x), self._row(k))[1]
+        f = _fields(r)
+        b = (int.from_bytes(r, "little") >> 304) & 0x7FFF
+        return dict(number=f["f04"], bats=f["f08"], throws=f["f09"], height=f["f02"] + 48, weight=f["f03"] + 100,
+                    born=BORN_1 + datetime.timedelta(days=b - 1) if b else None)
+
+    def set_info(self, k, number, bats, throws, height, weight, born):
+        if not 0 <= number <= 99:
+            raise EditError("the number is 0 to 99")
+        if bats not in (0, 1, 2) or throws not in (0, 1):
+            raise EditError("pick bats and throws from their lists")
+        if not 60 <= height <= 90:
+            raise EditError("the height is 5'0\" to 7'6\"")
+        if not 120 <= weight <= 350:
+            raise EditError("the weight is 120 to 350 pounds")
+        days = (born - BORN_1).days + 1
+        if not 1 <= days < 0x8000 or not 15 <= self._year() - born.year <= 55:
+            raise EditError("the birth date makes him younger than 15 or older than 55")
+        o, r = _record(bytes(self.x), self._row(k))
+        _set_fields(r, f04=number, f08=bats, f09=throws, f02=height - 48, f03=weight - 100)
+        bits = int.from_bytes(r, "little") & ~(0x7FFF << 304) | (days << 304)
+        r[:] = bits.to_bytes(60, "little")
+        self.x[o:o + 60] = bytes(r[36:] + r[:36])
+        self.changed.append(f"{self.name(k)}: player info set (#{number}, bats {BATS[bats]}, throws {THROWS[throws]}, "
+                            f"{height // 12}'{height % 12}\", {weight} lb, born {born.isoformat()})")
+
+    # ---- trades: the roster blocks (FORMAT_NOTES 3.1) and the game's trade log (3.5) ------------------------------
+    # A block: 4 lineups (the batting order and positions as roster-slot numbers), the 25 player keys at +192, a
+    # second list (u32 n, u32, n keys: the same 25), the five pitching rings (slot numbers again) and a 45-byte tail
+    # (u8, the club's trading block: 3 keys, 0 for none; then the injured list). Lineups and rings name slots, so a
+    # player traded in takes the slot, and so the lineup spot and rotation place, of the one traded away: hitters go
+    # for hitters and pitchers for pitchers. Each trade goes into the game's log of its last 30 (each side: up to 3
+    # keys, u8 count + 3 pad, the club's franchise key; u16 the day), as the game's own trades are.
+    def _blocks(self):
+        import dynasty05 as DY
+        with DY._in_lib():
+            import xb2gc as X
+        return X._blocks(bytes(self.x), X.KEYX, X.SIG_X, 0x38CB)
+
+    def roster(self, club):
+        """the 25 player keys of big-league club 0-29 (the franchises' order), in slot order"""
+        b = self._blocks()[club]
+        return [k for k in struct.unpack_from("<25I", self.x, b + 192)]
+
+    def _wire_at(self):
+        """where the trade and move log starts (after the schedules), as news05.read_wire finds it"""
+        import re
+        x = bytes(self.x)
+        marks = [m.start() for m in re.finditer(re.escape(N.MARKER), x)]
+        return marks[2] + 4 + 16 + 28 * sum(N.SCHED_CAPS)
+
+    def trade(self, a, keys_a, b, keys_b, franchise_keys):
+        """club a sends keys_a to club b for keys_b (clubs 0-29; franchise_keys: the 30 clubs' keys, the database's
+        franchises, for the log)"""
+        if a == b or not (0 <= a < 30 and 0 <= b < 30):
+            raise EditError("pick two different big-league clubs")
+        if not keys_a or not keys_b:
+            raise EditError("each club has to send at least one player")
+        if len(keys_a) > 3 or len(keys_b) > 3:
+            raise EditError("the game's trades are three players a side at most")
+        ra, rb = self.roster(a), self.roster(b)
+        for keys, r in ((keys_a, ra), (keys_b, rb)):
+            if len(set(keys)) != len(keys) or any(k not in r for k in keys):
+                raise EditError("a player in the trade isn't on that club's 25")
+        pit = lambda k: self.positions(k)[0] in PITCHER
+        ha, pa = [k for k in keys_a if not pit(k)], [k for k in keys_a if pit(k)]
+        hb, pb = [k for k in keys_b if not pit(k)], [k for k in keys_b if pit(k)]
+        if len(ha) != len(hb) or len(pa) != len(pb):
+            raise EditError("both sides have to send the same number of hitters and the same number of pitchers "
+                            "(each keeps 25, and a player takes the other's roster spot)")
+        # (pitchers paired starter with starter where they can)
+        role = lambda k: self.positions(k)[0]
+        pa, pb = sorted(pa, key=role), sorted(pb, key=role)
+        blocks = self._blocks()
+        x = self.x
+        for ka, kb in zip(ha + pa, hb + pb):
+            for club, out_, in_ in ((a, ka, kb), (b, kb, ka)):
+                o = blocks[club]
+                slot = list(struct.unpack_from("<25I", x, o + 192)).index(out_)
+                struct.pack_into("<I", x, o + 192 + 4 * slot, in_)
+                n = struct.unpack_from("<I", x, o + 292)[0]
+                for i in range(min(n, 64)):
+                    if struct.unpack_from("<I", x, o + 300 + 4 * i)[0] == out_:
+                        struct.pack_into("<I", x, o + 300 + 4 * i, in_)
+        for club, gone in ((a, keys_a), (b, keys_b)):  # (off the trading block he was on)
+            t = blocks[club + 1] - 45
+            on = [k for k in struct.unpack_from("<3I", x, t + 1) if k and k not in gone]
+            struct.pack_into("<3I", x, t + 1, *(on + [0, 0, 0])[:3])
+        # the game's log: the newest last, the oldest dropped when it holds 30
+        w = self._wire_at()
+        tc = struct.unpack_from("<I", x, w)[0]
+        games = self.save.get("games") or []
+        played = [g["day"] for g in games if g["played"]]
+        today = max(played) if played else (min(g["day"] for g in games) - 1 if games else 0)
+        rec = bytearray(42)
+        for s, club, keys in ((0, a, keys_a), (20, b, keys_b)):
+            struct.pack_into("<3I", rec, s, *(list(keys) + [0, 0, 0])[:3])
+            rec[s + 12] = len(keys)
+            struct.pack_into("<I", rec, s + 16, franchise_keys[club])
+        struct.pack_into("<H", rec, 40, today)
+        if tc >= 30:
+            x[w + 12:w + 12 + 42 * 29] = x[w + 12 + 42:w + 12 + 42 * 30]
+            tc = 29
+        x[w + 12 + 42 * tc:w + 12 + 42 * (tc + 1)] = rec
+        struct.pack_into("<I", x, w, tc + 1)
+        self.changed.append("trade: " + ", ".join(self.name(k) for k in keys_a) + " for " +
+                            ", ".join(self.name(k) for k in keys_b))
+
+    # ---- ratings as a spreadsheet ----------------------------------------------------------------------------------
+    CSV_PITCH = ("Stamina", "Fastball control", "Fastball velocity")
+
+    def _csv_rows(self):
+        """{key: {column: value}}: the values the CSV has, from the save's own tables (as ratings() gives them)"""
+        s = self.save
+        out = {}
+        for k in s["names"]:
+            if k not in s["ratings"] or k not in s["fielding"]:
+                continue
+            vals = list(s["ratings"][k]) + [s["speeds"].get(k, 0)] + list(s["fielding"][k])
+            row = dict(zip(RATING_NAMES.values(), vals))
+            p = s["pitch_ratings"].get(k)
+            if p:
+                row.update(zip(self.CSV_PITCH, (p["stamina"], p["fb"][0], p["fb"][1])))
+            out[k] = row
+        return out
+
+    def export_csv(self, path, club=None):
+        """every player's ratings to path (club(franchise index): a club's name, for the Club column)"""
+        import csv
+        s = self.save
+        on = {k: i for i, ks in s["rosters"].items() for k in ks}
+        cols = ["Key", "Name", "Club", "Position"] + list(RATING_NAMES.values()) + list(self.CSV_PITCH)
+        rows = self._csv_rows()
+        with open(path, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            w.writerow(cols)
+            for k in sorted(rows, key=lambda k: (on.get(k, 99), s["names"][k])):
+                code = s["pos_codes"].get(k)
+                w.writerow([f"{k:08X}", s["names"][k], (club(on[k]) if club else on[k] + 1) if k in on else "",
+                            PRIMARY.get(code, "")] + [rows[k].get(c, "") for c in cols[4:]])
+        return len(rows)
+
+    def import_csv(self, path):
+        """the ratings in a CSV like export_csv's, for the rows that differ from the save: (players changed, notes
+        on rows it couldn't use). A blank cell leaves that rating as it is; Key finds the player, else Name (one
+        player by that name)"""
+        import csv
+        have = self._csv_rows()
+        by_name = {}
+        for k, n in self.save["names"].items():
+            by_name.setdefault(n.lower(), []).append(k)
+        changed, notes = 0, []
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            for line, row in enumerate(csv.DictReader(f), start=2):
+                row = {(c or "").strip(): (v or "").strip() for c, v in row.items()}
+                k = None
+                try:
+                    k = int(row.get("Key", ""), 16) if row.get("Key") else None
+                except ValueError:
+                    pass
+                if k not in have:
+                    ks = [x for x in by_name.get(row.get("Name", "").lower(), []) if x in have]
+                    if len(ks) != 1:
+                        notes.append(f"row {line}: {row.get('Name') or '(no name)'}: " +
+                                     ("more than one player by that name: give his Key" if ks else "not in this save"))
+                        continue
+                    k = ks[0]
+                new = {}
+                for c in list(RATING_NAMES.values()) + list(self.CSV_PITCH):
+                    v = row.get(c, "")
+                    if v == "":
+                        continue
+                    try:
+                        v = int(float(v))
+                    except ValueError:
+                        notes.append(f"row {line}: {c} isn't a number")
+                        break
+                    if not 0 <= v <= 100:
+                        notes.append(f"row {line}: {c} is 0 to 100")
+                        break
+                    if c in have[k]:
+                        new[c] = v
+                else:
+                    if all(have[k].get(c) == v for c, v in new.items()):
+                        continue
+                    names = {v: n for n, v in RATING_NAMES.items()}
+                    rat = {names[c]: v for c, v in new.items() if c in names and have[k][c] != v}
+                    if rat:
+                        self.set_ratings(k, **rat)
+                    pit = [new.get(c, have[k].get(c)) for c in self.CSV_PITCH]
+                    if any(new.get(c, have[k].get(c)) != have[k].get(c) for c in self.CSV_PITCH) and None not in pit:
+                        self.set_pitching(k, *pit)
+                    changed += 1
+        if changed:
+            self.changed.append(f"ratings from a spreadsheet: {changed} player{'s' if changed != 1 else ''}")
+        return changed, notes
+
+    def _year(self):
+        """the save's season (its first game's year; this year if it can't tell)"""
+        try:
+            import news05 as N
+            games = self.save.get("games") or []
+            return N.day(min(g["day"] for g in games)).year if games else datetime.date.today().year
+        except Exception:
+            return datetime.date.today().year
+
+    def injury(self, k):
+        """(kind, days left), or None: healthy"""
+        f = _fields(_record(bytes(self.x), self._row(k))[1])
+        return (f["f1E"], f["f1F"]) if f["f1F"] else None
+
+    def heal(self, k):
+        if not self.injury(k):
+            raise EditError(f"{self.name(k)} isn't hurt")
+        o, r = _record(bytes(self.x), self._row(k))
+        _set_fields(r, f1E=0, f1F=0)
+        self.x[o:o + 60] = bytes(r[36:] + r[:36])
+        self.changed.append(f"{self.name(k)}: healed")
+
     def set_pitching(self, k, stamina, control, velocity):
         """his stamina and his fastball's control and velocity, 0-100 each (Greinke's stamina and control are 100).
         His current stamina goes with it: full stays full, and it's never left above the rating (Greinke's 100 over a
@@ -606,6 +847,68 @@ class Editor:
 
 def open_save(folder):
     return Editor(folder)
+
+
+def compare(old, new, club=None):
+    """What changed from one copy of a save (a backup's folder) to another (the save now): [(player name, [changes])]
+    by name, each change a line ("Contact vs RHP 72 to 80", "club Royals to Yankees", "hurt: 12 days"): his club,
+    contract, ratings, pitching, positions, player info and injury. club(franchise index) names a club (else "club
+    7"). Day-to-day things (stats, the days left on an injury) are left out."""
+    a, b = Editor(old), Editor(new)
+    sa, sb = a.save, b.save
+    club = club or (lambda i: f"club {i + 1}")
+    where = lambda s: {k: i for i, ks in s["rosters"].items() for k in ks}
+    wa, wb = where(sa), where(sb)
+    money = lambda c: f"${c[0] / 1e6:.1f}M x {c[1]}" if c else "none"
+    xa, xb = bytes(a.x), bytes(b.x)
+    rows_a, rows_b = _key_rows(xa), _key_rows(xb)
+    out = {}
+    for k, name in sb["names"].items():
+        if k not in sa["names"]:
+            continue
+        ch = []
+        if wa.get(k) != wb.get(k):
+            ch.append(f"club {club(wa[k]) if k in wa else 'none (minors or free agent)'} to "
+                      f"{club(wb[k]) if k in wb else 'none (minors or free agent)'}")
+        ca, cb = sa["contracts"].get(k), sb["contracts"].get(k)
+        if ca != cb and not (ca and cb and ca[0] == cb[0] and ca[1] - cb[1] == 1):  # (a year gone by: not a change)
+            ch.append(f"contract {money(ca)} to {money(cb)}")
+        for (n, va), vb in zip(zip(list(RATING_NAMES.values()),
+                                   list(sa["ratings"].get(k, ())) + [sa["speeds"].get(k)] + list(sa["fielding"].get(k, ()))),
+                               list(sb["ratings"].get(k, ())) + [sb["speeds"].get(k)] + list(sb["fielding"].get(k, ()))):
+            if va is not None and vb is not None and va != vb:
+                ch.append(f"{n} {va} to {vb}")
+        pa, pb = sa["pitch_ratings"].get(k), sb["pitch_ratings"].get(k)
+        if pa and pb:
+            if pa["stamina"] != pb["stamina"]:
+                ch.append(f"Stamina {pa['stamina']} to {pb['stamina']}")
+            for t, i in (("Fastball control", 0), ("Fastball velocity", 1)):
+                if pa["fb"][i] != pb["fb"][i]:
+                    ch.append(f"{t} {pa['fb'][i]} to {pb['fb'][i]}")
+            if pa["pitches"] != pb["pitches"] or pa.get("types") != pb.get("types"):
+                ch.append("pitches changed")
+        p_a = (sa["pos_codes"].get(k), sa["sec_codes"].get(k))
+        p_b = (sb["pos_codes"].get(k), sb["sec_codes"].get(k))
+        if p_a != p_b and None not in p_a + p_b:
+            pn = lambda p: PRIMARY.get(p[0], "?") + ("" if p[0] in PITCHER or p[1] == p[0] else
+                                                     "/" + SECONDARY.get(p[1], "?"))
+            ch.append(f"position {pn(p_a)} to {pn(p_b)}")
+        if k in rows_a and k in rows_b and rows_a[k] < 3250 and rows_b[k] < 3250:
+            ra, rb = _record(xa, rows_a[k])[1], _record(xb, rows_b[k])[1]
+            if ra != rb:
+                ia, ib = a.info(k), b.info(k)
+                for f_, show in (("number", lambda v: f"#{v}"), ("bats", lambda v: "bats " + BATS[v]),
+                                 ("throws", lambda v: "throws " + THROWS[v]),
+                                 ("height", lambda v: f"{v // 12}'{v % 12}\""), ("weight", lambda v: f"{v} lb"),
+                                 ("born", lambda v: f"born {v}")):
+                    if ia[f_] != ib[f_]:
+                        ch.append(f"{show(ia[f_])} to {show(ib[f_])}")
+                ja, jb = a.injury(k), b.injury(k)
+                if bool(ja) != bool(jb):
+                    ch.append(f"hurt: {jb[1]} days" if jb else "healed")
+        if ch:
+            out[k] = (name, ch)
+    return sorted(out.values())
 
 
 def earlier_copies(root, folder):
