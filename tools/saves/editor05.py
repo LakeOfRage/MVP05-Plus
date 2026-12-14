@@ -118,6 +118,7 @@ PITCHER = (0, 10)
 # f03 weight (pounds over 100: Sweeney 225, Figgins 160), bits 304-318 his birth date (column 45, days with 1 the
 # first of January 1948: Damon 1973-11-05, Ortiz 1975-11-18, Jeter 1974-06-26)
 BATS, THROWS = ("R", "L", "S"), ("R", "L")
+SUSPENSION = 49  # (the injury kind a suspension is: the game's text for it, and Baldelli's 6 days in 2009)
 BORN_1 = datetime.date(1948, 1, 1)
 MAX_PAY = 256 * 100_000  # (f18 is 8 bits: $100,000 to $25.6M)
 MAX_YEARS = 5  # (f19 has room for 7; the game's own deals run 1-5 years, and no save has shown more than 4 left)
@@ -766,8 +767,10 @@ class Editor:
         o, r = _record(bytes(self.x), self._row(k))
         _set_fields(r, f1E=inj[0] if days else 0, f1F=days)
         self.x[o:o + 60] = bytes(r[36:] + r[:36])
-        self.changed.append(f"{self.name(k)}: " + (f"{days} day{'s' if days != 1 else ''} left on his injury" if days
-                                                    else "healed"))
+        sus = inj[0] == SUSPENSION
+        self.changed.append(f"{self.name(k)}: " + (
+            f"{days} day{'s' if days != 1 else ''} left on his {'suspension' if sus else 'injury'}" if days
+            else "suspension lifted" if sus else "healed"))
 
     def heal(self, k):
         self.set_injury_days(k, 0)

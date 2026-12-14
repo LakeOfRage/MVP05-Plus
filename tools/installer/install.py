@@ -5009,7 +5009,8 @@ def save_editor_tool(frm, root, tk, ttk):
         hurt_lbl.configure(text=hurt_text(inj))
         days.set(inj[1] if inj else "")
         days_box.configure(state="normal" if inj else "disabled")
-        heal_b.configure(state="normal" if inj else "disabled")
+        heal_b.configure(state="normal" if inj else "disabled",
+                         text="Lift suspension" if inj and inj[0] == E.SUSPENSION else "Heal")
         nsave.configure(state="normal")
 
     def nsave_go():
@@ -5039,14 +5040,16 @@ def save_editor_tool(frm, root, tk, ttk):
         try:
             e = editor()
             k = st["nk"]
+            sus = (e.injury(k) or (0,))[0] == E.SUSPENSION
             e.heal(k)
-            e.write(root, "Dynasty Save Editor - heal")
+            e.write(root, "Dynasty Save Editor - " + ("lift suspension" if sus else "heal"))
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
         load_saves()
         nshow()
-        say(f"{e.name(k)} is healed. He stays on the injured list until he's activated in the game. The old save is "
-            "in Saves > Backups.", "#1a7f37")
+        say((f"{e.name(k)}'s suspension is lifted." if sus else
+             f"{e.name(k)} is healed. He stays on the injured list until he's activated in the game.") +
+            " The old save is in Saves > Backups.", "#1a7f37")
 
     heal_b.configure(command=heal_go)
     nlist.bind("<<ListboxSelect>>", nshow)
