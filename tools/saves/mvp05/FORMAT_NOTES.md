@@ -422,4 +422,16 @@ no contract (f19 0).
   isn't made from the name.
 - A free agent: a named player on no team and (in a dynasty) no injured list; nameless records are the game's
   spares. A signing in the game is one roster move in 3.5's log (player, the club's key, day); a release isn't.
+- Lineups and the pitching staff (a block's start, dynasty and roster save alike): four 48-byte lineups (vs RHP with
+  DH, vs RHP without, vs LHP with, vs LHP without): bytes 0-9 the roster slot at P C 1B 2B 3B SS LF CF RF DH (255
+  none), 10-11 55 BB, 12-47 nine i32 positions in batting order; P is the day's starter. After the second key list
+  the five roles SP LR MR SU CP: a fixed array of 5/3/4/2/1 slots (active first, then 0), u32 count, u32 (the
+  starters': 2 in a dynasty), count slots. A count is a length in the save: roles are refilled, never resized.
+- The team directory (u32 126, u32 126, 126 x (key, index, index); at 0x154B in a dynasty) names each block's team
+  by its index: Angels 0, Royals 7, AL/NL All-Stars 30-31, the River Cats (AAA) 60. A club's farm teams are the
+  blocks from 30 on whose team the database puts in its organization. A call-up in the game is two roster moves.
+- The rest of a player, as MVP-Roster-Toolkit-Native's database_layouts.json has it (record bits on the record as
+  kept, not turned; the vs-LHP and vs-RHP rows are tables 9 and 10; the pitching record's bits are ours less 32):
+  checked against 1,600 players' known fields, and by sense (Pierre's bunting 15, Pettitte's pickoff 15).
+  Left + center + right is 100%, and fly balls + line drives + grounders + home runs is 100%.
 

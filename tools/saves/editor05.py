@@ -36,6 +36,14 @@
   Editor.export_csv(path, club) / import_csv(path)
                                         every player's ratings (and a pitcher's stamina and fastball) to a CSV file,
                                         and a CSV like it back: the rows that differ, matched by key (or by name)
+  Editor.lineups(club) / set_lineup(club, which, order) / set_roles(club, roles)
+                                        a club's four lineups (vs right- and left-handers, with and without the DH:
+                                        LINEUPS) as [(key, position)] in batting order, and its pitching staff
+                                        (ROLES: starters, long, middle, setup, closer) as {role: [keys]}
+  Editor.details(key) / set_details(key, **values)
+                                        the rest of what the game keeps on him (DETAILS): plate discipline, bunting,
+                                        star power, top prospect; his tendencies and spray chart against each hand;
+                                        a pitcher's pickoff move and delivery; his look
   Editor.set_pitching(key, stamina, control, velocity)
                                         a pitcher's stamina and his fastball's control and velocity (0-100)
   Editor.write(root, why)               the changed save signed and written, backed up first (Saves > Backups); the
@@ -112,6 +120,38 @@ def second_choices(primary, current=None):
     """the secondary positions the game offers a position player at this position (and the one he has, a DH)"""
     return [c for c in SECOND_CHOICES if c != primary] + ([current] if current == 9 and primary != 9 else [])
 PITCHER = (0, 10)
+# ---- the rest of a player: (name, label, where, bit, width, kind). Bits as MVP-Roster-Toolkit-Native's
+# database_layouts.json has them: "rec" the 60-byte record as the save keeps it (not turned), "L"/"R" his 16-byte
+# rows in the vs-LHP and vs-RHP tables (9 and 10), "pit" his pitching record (the toolkit's bits + 32 in the 24 bytes
+# _bits reads: its stamina at 0 is our 32). Checked against what the editor already reads for 1,600 players (speed,
+# fielding, range, arm, durability, stealing, number; contact and power; stamina and fastball control: all the
+# same), and by sense: Pierre's bunting 15 of 15, Pettitte's pickoff 15, Guerrero chasing breaking balls (15),
+# Sheffield 57% to left, Dunn's 12% home runs. Kinds: "r" a 4-bit rating shown as the game shows them (0-99), "n"
+# a number from 0 to the field's top, "b" yes or no, "%" a share: left + center + right is 100, and fly balls + line
+# drives + ground balls + home runs is 100, against each hand.
+DETAILS = [("discipline", "Plate discipline", "rec", 104, 4, "r"), ("bunting", "Bunting", "rec", 71, 4, "r"),
+           ("starpower", "Star power", "rec", 116, 3, "n"), ("prospect", "Top prospect", "rec", 119, 1, "b")]
+for _h, _t in (("R", "vs RHP"), ("L", "vs LHP")):
+    for _a, _an, _b in (("chase", "Chases", 32), ("take", "Takes", 44), ("miss", "Misses", 56)):
+        for _i, (_p, _pn) in enumerate((("fb", "fastballs"), ("slow", "slow breaking balls"), ("hard", "hard breaking balls"))):
+            DETAILS.append((f"{_a}_{_p}_{_h}", f"{_an} {_pn} {_t}", _h, _b + 4 * _i, 4, "r"))
+    for _p, _pn, _b in (("lf", "To left", 68), ("cf", "To center", 75), ("rf", "To right", 82), ("hr", "Home runs", 89),
+                        ("fly", "Fly balls", 96), ("ld", "Line drives", 103), ("gb", "Ground balls", 110)):
+        DETAILS.append((f"{_p}_{_h}", f"{_pn} {_t} (%)", _h, _b, 7, "%"))
+DETAILS += [("pickoff", "Pickoff move", "pit", 7 + 32, 4, "r"), ("delivery", "Delivery", "pit", 128 + 32, 7, "n")]
+DETAILS += [(n, t, "rec", b, w, "n") for n, t, b, w in (
+    ("stance", "Batting stance", 169, 7), ("swing", "Swing", 168, 1), ("face", "Face", 205, 10),
+    ("hair", "Hair style", 177, 4), ("hair_colour", "Hair colour", 185, 3), ("facial_hair", "Facial hair", 195, 3),
+    ("skin", "Skin tone", 181, 4), ("body", "Body type", 216, 2), ("bat_colour", "Bat colour", 192, 3),
+    ("glove_colour", "Glove colour", 188, 3), ("batting_gloves", "Batting gloves", 220, 1),
+    ("wristband", "Wristband", 202, 3), ("elbow_guard", "Elbow guard", 198, 2), ("shin_guard", "Shin guard", 200, 2),
+    ("socks", "Socks", 218, 2), ("catcher_mask", "Catcher's mask", 176, 1))]
+DETAIL = {d[0]: d for d in DETAILS}
+SPRAY = (("lf", "cf", "rf"), ("hr", "fly", "ld", "gb"))
+LINE_POS = ("P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH")
+LINEUPS = ("vs RHP with DH", "vs RHP without DH", "vs LHP with DH", "vs LHP without DH")
+ROLES = ("SP", "LR", "MR", "SU", "CP")
+ROLE_NAMES = dict(SP="Starters", LR="Long relief", MR="Middle relief", SU="Setup", CP="Closer")
 # the Edit Player screen's player info, in the same record (checked against the database's own columns for 2,921
 # players, and real players): f04 his number (column 2: Sweeney 29, Jeter 2, Pujols 5), f08 bats (column 3: 0 R, 1 L,
 # 2 S: Figgins and Teixeira 2, Damon and Ortiz 1), f09 throws (column 4), f02 height (inches over 48: Sweeney 6'3"),
@@ -515,7 +555,7 @@ class Editor:
         dict(team, payroll, budget (dollars; None when the save has no record of it), user (the save's own team))"""
         import budget05 as BU
         i = self.save["placed"].get(k)
-        if i is None:
+        if i is None or self.rosters:  # (a roster save has no budgets)
             return None
         org_of = lambda i_: db.org_of.get(db.team_at(i_), db.team_at(i_))
         org = org_of(i)
@@ -895,19 +935,238 @@ class Editor:
             t = self._blocks()[club + 1] - 45  # (off the trading block, if he was on it)
             on = [k_ for k_ in struct.unpack_from("<3I", x, t + 1) if k_ and k_ != release]
             struct.pack_into("<3I", x, t + 1, *(on + [0, 0, 0])[:3])
-            w = self._wire_at()
-            mc = struct.unpack_from("<I", x, w + 4)[0]
-            games = self.save.get("games") or []
-            played = [g["day"] for g in games if g["played"]]
-            today = max(played) if played else (min(g["day"] for g in games) - 1 if games else 0)
-            base = w + 1272
-            if mc >= 60:
-                x[base:base + 590] = x[base + 10:base + 600]
-                mc = 59
-            struct.pack_into("<IIH", x, base + 10 * mc, k, franchise_keys[club], today)
-            struct.pack_into("<I", x, w + 4, mc + 1)
+            self._log_move(k, franchise_keys[club] if franchise_keys else self.team_keys()[club])
         self.changed.append(f"{self.name(k)} signed, {self.name(release)} let go" +
                             (f" ({'$%.1fM' % (round(pay / 100_000) / 10)} x {years})" if pay and years else ""))
+
+    # ---- details (DETAILS) ------------------------------------------------------------------------------------------
+    def _detail_spans(self, k):
+        """{where: (offset, length)} of his record, his two table rows and (a pitcher) his pitching record"""
+        row = self._row(k)
+        o, _ = _record(self.x, row)
+        out = {"rec": (o, 60), "L": (self._tg()[9] + 4 + 16 * row, 16), "R": (self._tg()[10] + 4 + 16 * row, 16)}
+        at = self._prows().get(k)
+        if at is not None and self.positions(k)[0] in PITCHER:
+            out["pit"] = (at, 24)
+        return out
+
+    def details(self, k):
+        sp = self._detail_spans(k)
+        vals = {w: int.from_bytes(self.x[o:o + n], "little") for w, (o, n) in sp.items()}
+        out = {}
+        for name, _, where, bit, width, kind in DETAILS:
+            if where not in vals:
+                continue
+            v = (vals[where] >> bit) & ((1 << width) - 1)
+            out[name] = movement_shown(v) if kind == "r" else bool(v) if kind == "b" else v
+        return out
+
+    def set_details(self, k, **values):
+        have = self.details(k)
+        new = dict(have)
+        for name, v in values.items():
+            if name not in DETAIL or name not in have:
+                raise EditError(f"{name}: not a detail this player has")
+            _, label, where, bit, width, kind = DETAIL[name]
+            v = bool(v) if kind == "b" else int(v)
+            top = 100 if kind in ("r", "%") else (1 << width) - 1
+            if not 0 <= v <= top:
+                raise EditError(f"{label}: {v} is out of range (0-{top})")
+            new[name] = v
+        for h in ("L", "R"):
+            for group in SPRAY:
+                if any(new[f"{p}_{h}"] != have[f"{p}_{h}"] for p in group):
+                    total = sum(new[f"{p}_{h}"] for p in group)
+                    if total != 100:
+                        labels = ", ".join(DETAIL[f"{p}_{h}"][1].split(" (")[0] for p in group)
+                        raise EditError(f"{labels} add up to {total}%: they have to make 100%")
+        sp = self._detail_spans(k)
+        vals = {w: int.from_bytes(self.x[o:o + n], "little") for w, (o, n) in sp.items()}
+        for name, v in new.items():
+            if v == have[name]:
+                continue
+            _, label, where, bit, width, kind = DETAIL[name]
+            raw = movement_kept(v) if kind == "r" else int(v)
+            mask = ((1 << width) - 1) << bit
+            vals[where] = (vals[where] & ~mask) | (raw << bit)
+        for w, (o, n) in sp.items():
+            self.x[o:o + n] = vals[w].to_bytes(n, "little")
+        changed = [DETAIL[n][1] for n in new if new[n] != have[n]]
+        if changed:
+            self.changed.append(f"{self.name(k)}: " + ", ".join(changed[:4]) + (" ..." if len(changed) > 4 else "")
+                                + " set")
+
+    # ---- lineups and the pitching staff ------------------------------------------------------------------------
+    # A roster block opens with four 48-byte lineups (vs RHP with DH, vs RHP without, vs LHP with, vs LHP without):
+    # bytes 0-9 the roster slot playing each position (P C 1B 2B 3B SS LF CF RF DH; 255 none: no DH without it),
+    # 10-11 55 BB, 12-47 nine i32 positions in batting order. Without the DH the pitcher bats, his slot the one in
+    # byte 0 (the day's starter, left as it is). After the second key list come the five roles (SP LR MR SU CP),
+    # each a fixed array of 5, 3, 4, 2 and 1 slots (the active ones first, then 0s), a u32 count, a u32 (the
+    # starters': 2 in a dynasty, the rotation's next turn perhaps; kept) and count slots. A count is the role's
+    # length in the save, so a role is refilled with others, never made longer or shorter.
+    # (MVP-Roster-Toolkit-Native's FORMAT-REFERENCE; the Royals' in a roster save and in the 2009 dynasty)
+    # ---- teams: which club a roster block is, and its organization ------------------------------------------------
+    # The blocks are in the team records' physical order (the toolkit's FORMAT-REFERENCE): the team directory (u32
+    # 126, u32 126, 126 x (key, index, index), its first such run in the save) names block i's team. Checked: the
+    # Angels 0, Royals 7, AL and NL All-Stars 30-31, the River Cats (AAA, Athletics) 60, in a roster save and the 2009
+    # dynasty; every real team's block holds mostly the players the database puts on it.
+    def team_keys(self):
+        if "_teams_" not in self.__dict__:
+            x = self.x
+            for a in range(0, 0x40000):
+                if struct.unpack_from("<II", x, a) != (126, 126):
+                    continue
+                phys = {}
+                for i in range(126):
+                    k, idx, rep = struct.unpack_from("<III", x, a + 8 + 12 * i)
+                    if idx == rep and idx < 126:
+                        phys[idx] = k
+                if len(phys) == 126:
+                    self._teams_ = [phys[i] for i in range(126)]
+                    break
+            else:
+                raise EditError("this save's team list isn't where it should be")
+        return self._teams_
+
+    def farm(self, club, db):
+        """the blocks of big-league club club's farm teams (db: news05.Database, for the organizations)"""
+        teams = self.team_keys()
+        org = teams[club]
+        return [i for i, t in enumerate(teams) if i >= 30 and db.org_of.get(t) == org and t != org]
+
+    def call_up(self, club, up, down, db):
+        """a farm player (up) to the big-league club, in the slot of one sent down (down), who takes his place on the
+        farm team: a hitter for a hitter, a pitcher for a pitcher (the slots carry the lineup and staff places). In a
+        dynasty both go into the game's log of roster moves, as its own call-ups do"""
+        if not 0 <= club < 30:
+            raise EditError("pick a big-league club")
+        if down not in self.roster(club):
+            raise EditError(f"{self.name(down)} isn't on the club's 25")
+        farm = next((i for i in self.farm(club, db) if up in self.roster(i)), None)
+        if farm is None:
+            raise EditError(f"{self.name(up)} isn't on one of the club's farm teams")
+        pit = lambda k: self.positions(k)[0] in PITCHER
+        if pit(up) != pit(down):
+            raise EditError("a hitter comes up for a hitter and a pitcher for a pitcher (he takes the roster spot, "
+                            "and with it the lineup or staff place)")
+        bl = self._blocks()
+        for blk, out_, in_ in ((club, down, up), (farm, up, down)):
+            o = bl[blk]
+            slot = list(struct.unpack_from("<25I", self.x, o + 192)).index(out_)
+            struct.pack_into("<I", self.x, o + 192 + 4 * slot, in_)
+            n = struct.unpack_from("<I", self.x, o + 292)[0]
+            for i in range(min(n, 64)):
+                if struct.unpack_from("<I", self.x, o + 300 + 4 * i)[0] == out_:
+                    struct.pack_into("<I", self.x, o + 300 + 4 * i, in_)
+        self.save["placed"][up], self.save["placed"][down] = club, farm
+        if club in self.save["rosters"]:
+            self.save["rosters"][club] = self.roster(club)
+        if not self.rosters:
+            teams = self.team_keys()
+            for k, t in ((up, teams[club]), (down, teams[farm])):
+                self._log_move(k, t)
+        t = self.team_keys()[farm]
+        self.changed.append(f"{self.name(up)} called up, {self.name(down)} sent down to {db.club(t)}"
+                            + (f" ({db.levels[t]})" if db.levels.get(t) else ""))
+
+    def _log_move(self, k, team):
+        """into the game's log of its last 60 roster moves (3.5: key, team key, u16 day), the oldest dropped"""
+        x = self.x
+        w = self._wire_at()
+        mc = struct.unpack_from("<I", x, w + 4)[0]
+        games = self.save.get("games") or []
+        played = [g["day"] for g in games if g["played"]]
+        today = max(played) if played else (min(g["day"] for g in games) - 1 if games else 0)
+        base = w + 1272
+        if mc >= 60:
+            x[base:base + 590] = x[base + 10:base + 600]
+            mc = 59
+        struct.pack_into("<IIH", x, base + 10 * mc, k, team, today)
+        struct.pack_into("<I", x, w + 4, mc + 1)
+
+    def _lineup_at(self, club):
+        o = self._blocks()[club]
+        n = struct.unpack_from("<I", self.x, o + 292)[0]
+        roles, p = {}, o + 300 + 4 * n
+        for role, cap in zip(ROLES, (5, 3, 4, 2, 1)):
+            c = struct.unpack_from("<I", self.x, p + cap)[0]
+            roles[role] = (p, cap, c)
+            p += cap + 8 + c
+        return o, roles
+
+    def lineups(self, club):
+        o, roles = self._lineup_at(club)
+        x = self.x
+        keys = list(struct.unpack_from("<25I", x, o + 192))
+        out = []
+        for i in range(4):
+            b = o + 48 * i
+            slots = list(x[b:b + 10])
+            order = struct.unpack_from("<9i", x, b + 12)
+            out.append([(keys[slots[p]] if 0 <= p < 10 and slots[p] < 25 else None, LINE_POS[p] if 0 <= p < 10 else "?")
+                        for p in order])
+        staff = {}
+        for role, (p, cap, c) in roles.items():
+            act = x[p + cap + 8:p + cap + 8 + c]
+            staff[role] = [keys[s] for s in act if s < 25]
+        return dict(keys=keys, lineups=out, roles=staff)
+
+    def set_lineup(self, club, which, order):
+        """which: 0-3 (LINEUPS); order: nine (key, position) in batting order, positions as LINE_POS names. With the
+        DH, nine hitters at C ... DH; without, eight at C ... RF and the pitcher (key None, "P") where he bats"""
+        if not 0 <= which < 4:
+            raise EditError("pick a lineup")
+        o, _ = self._lineup_at(club)
+        x = self.x
+        keys = list(struct.unpack_from("<25I", x, o + 192))
+        dh = which in (0, 2)
+        want = set(LINE_POS[1:]) if dh else set(LINE_POS[:9])
+        if len(order) != 9 or {p for _, p in order} != want:
+            raise EditError("each position once: " + ("C, 1B, 2B, 3B, SS, LF, CF, RF and DH" if dh else
+                                                       "C, 1B, 2B, 3B, SS, LF, CF, RF and the pitcher"))
+        hitters = [k for k, p in order if p != "P"]
+        if len(set(hitters)) != len(hitters):
+            raise EditError("a player can be in the lineup once")
+        for k in hitters:
+            if k not in keys:
+                raise EditError(f"{self.name(k)} isn't on the club's 25")
+            if self.positions(k)[0] in PITCHER:
+                raise EditError(f"{self.name(k)} is a pitcher: the pitcher bats only without the DH")
+        b = o + 48 * which
+        slots = list(x[b:b + 10])
+        for k, p in order:
+            if p != "P":
+                slots[LINE_POS.index(p)] = keys.index(k)
+        if not dh:
+            slots[9] = 255
+        x[b:b + 10] = bytes(slots)
+        struct.pack_into("<9i", x, b + 12, *[LINE_POS.index(p) for _, p in order])
+        self.changed.append(f"lineup {LINEUPS[which].lower()} set")
+
+    def set_roles(self, club, roles):
+        """roles: {role: [keys]}, each as long as the club's role is now (lineups()["roles"]); pitchers on its 25,
+        each in one role at most"""
+        o, at = self._lineup_at(club)
+        x = self.x
+        keys = list(struct.unpack_from("<25I", x, o + 192))
+        seen = []
+        for role, (p, cap, c) in at.items():
+            ks = roles.get(role, [])
+            if len(ks) != c:
+                raise EditError(f"{ROLE_NAMES[role]}: {c} pitcher{'s' if c != 1 else ''}, as the club has now")
+            for k in ks:
+                if k not in keys:
+                    raise EditError(f"{self.name(k)} isn't on the club's 25")
+                if self.positions(k)[0] not in PITCHER:
+                    raise EditError(f"{self.name(k)} isn't a pitcher")
+            seen += ks
+        if len(set(seen)) != len(seen):
+            raise EditError("a pitcher can have one role")
+        for role, (p, cap, c) in at.items():
+            sl = [keys.index(k) for k in roles[role]]
+            x[p:p + cap] = bytes((sl + [0] * cap)[:cap])
+            x[p + cap + 8:p + cap + 8 + c] = bytes(sl)
+        self.changed.append("pitching staff set")
 
     def _year(self):
         """the save's season (its first game's year; this year if it can't tell)"""

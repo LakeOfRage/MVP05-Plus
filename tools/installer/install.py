@@ -4251,8 +4251,9 @@ def tools_tab(tabs, root, tk, ttk):
          adjustments_tool("Dynasty", "Dynasty Adjustments",
                           "Changes to how a dynasty runs, built into MVP05-Plus. Your game files stay as they "
                           "are.")),
-        ("Dynasty/Roster Save Editor", "A saved dynasty's or roster save's players (ratings, pitching, player info, "
-                                       "names, contracts, trades, free agents, retired players brought back), "
+        ("Dynasty/Roster Save Editor", "A saved dynasty's or roster save's players and rosters (ratings, pitching, "
+                                       "player info, names, details, lineups, contracts, trades, free agents, "
+                                       "call-ups, retired players brought back), "
          "its payroll budget, and the team you control.", save_editor_tool),
         ("Playoffs Editor", "Swap teams in a playoff round before its first game. Based on tywiggins' Playoffs "
          "Creator.", playoffs_tool),
@@ -5255,31 +5256,275 @@ def save_editor_tool(frm, root, tk, ttk):
     xgo.configure(command=xtrade)
     book.bind("<<NotebookTabChanged>>", lambda _: book.select() == str(xf) and xload(), add="+")
 
+    # ---- details: discipline, bunting, star power, prospect; tendencies and spray against each hand; pickoff and
+    # delivery; his look (E.DETAILS) -------------------------------------------------------------------------------
+    df = ttk.Frame(book, padding=10)
+    book.add(df, text="Details")
+    df.columnconfigure(1, weight=1)
+    dlist, dfound, dchosen, _ = finder(df, "Player", lambda e, k: True, height=3)
+    dbody = ttk.Frame(df)
+    dbody.grid(row=2, column=0, columnspan=2, sticky="nw", pady=(4, 0))
+    dvars, dwidgets = {}, {}
+
+    def dspin(parent, name, r, c, width=4):
+        _, label, where, bit, w_, kind = E.DETAIL[name]
+        v = tk.StringVar() if kind != "b" else tk.BooleanVar()
+        top = 100 if kind in ("r", "%") else (1 << w_) - 1
+        wd = ttk.Checkbutton(parent, variable=v) if kind == "b" else \
+            ttk.Spinbox(parent, textvariable=v, from_=0, to=top, width=width)
+        wd.grid(row=r, column=c, padx=2, pady=1, sticky="w")
+        dvars[name], dwidgets[name] = v, wd
+        return wd
+
+    def dsection(col, title):
+        fr = ttk.LabelFrame(dbody, text=title, padding=(6, 2))
+        fr.grid(row=0, column=col, sticky="nw", padx=(0, 8))
+        return fr
+
+    hit = dsection(0, "Hitting")
+    for r, name in enumerate(("discipline", "bunting", "starpower", "prospect")):
+        ttk.Label(hit, text=E.DETAIL[name][1]).grid(row=r, column=0, sticky="w")
+        dspin(hit, name, r, 1)
+    ttk.Label(hit, text="Pickoff move").grid(row=4, column=0, sticky="w", pady=(6, 0))
+    dspin(hit, "pickoff", 4, 1)
+    ttk.Label(hit, text="Delivery").grid(row=5, column=0, sticky="w")
+    dspin(hit, "delivery", 5, 1)
+    tend = dsection(1, "Tendencies (vs RHP / vs LHP)")
+    for c, t in enumerate(("Fastball", "Slow brk", "Hard brk")):
+        ttk.Label(tend, text=t, foreground="#666").grid(row=0, column=1 + c, columnspan=1)
+    r = 1
+    for h, ht in (("R", "RHP"), ("L", "LHP")):
+        for a_, an in (("chase", "Chases"), ("take", "Takes"), ("miss", "Misses")):
+            ttk.Label(tend, text=f"{an} {ht}").grid(row=r, column=0, sticky="w")
+            for c, p_ in enumerate(("fb", "slow", "hard")):
+                dspin(tend, f"{a_}_{p_}_{h}", r, 1 + c)
+            r += 1
+    spray = dsection(2, "Spray chart (%)")
+    ttk.Label(spray, text="RHP", foreground="#666").grid(row=0, column=1)
+    ttk.Label(spray, text="LHP", foreground="#666").grid(row=0, column=2)
+    for r, (p_, pn) in enumerate((("lf", "To left"), ("cf", "To center"), ("rf", "To right"), ("hr", "Home runs"),
+                                  ("fly", "Fly balls"), ("ld", "Line drives"), ("gb", "Grounders")), start=1):
+        ttk.Label(spray, text=pn).grid(row=r, column=0, sticky="w")
+        dspin(spray, f"{p_}_R", r, 1)
+        dspin(spray, f"{p_}_L", r, 2)
+    looks = ttk.LabelFrame(dbody, text="Look (the game's numbers for each)", padding=(6, 2))
+    looks.grid(row=1, column=0, columnspan=3, sticky="nw", pady=(6, 0))
+    look_names = [d[0] for d in E.DETAILS if d[2] == "rec" and d[0] not in ("discipline", "bunting", "starpower",
+                                                                          "prospect")]
+    for i, name in enumerate(look_names):
+        r, c = divmod(i, 4)
+        ttk.Label(looks, text=E.DETAIL[name][1]).grid(row=r, column=2 * c, sticky="w", padx=(0 if c == 0 else 10, 2))
+        dspin(looks, name, r, 2 * c + 1)
+    dbar = ttk.Frame(df)
+    dbar.grid(row=3, column=0, columnspan=2, sticky="we", pady=(6, 0))
+    ttk.Label(dbar, foreground="#666", text="Ratings show as the game shows them (0-99). Each spray chart's "
+              "directions make 100%, and so do its home runs, fly balls, line drives and grounders.",
+              wraplength=440, justify="left").pack(side="left")
+    dsave = ttk.Button(dbar, text="Save details", state="disabled")
+    dsave.pack(side="right")
+
+    def dshow(*_):
+        k = dchosen()
+        if k is None:
+            return
+        try:
+            e = editor()
+            d = e.details(k)
+        except Exception as ex:
+            return say(f"Can't read that save: {ex}", "#a33")
+        st["dk"] = k
+        for name, v in dvars.items():
+            if name in d:
+                v.set(d[name])
+                dwidgets[name].state(["!disabled"])
+            else:  # (a hitter has no pickoff or delivery)
+                v.set("" if not isinstance(v, tk.BooleanVar) else False)
+                dwidgets[name].state(["disabled"])
+        dsave.configure(state="normal")
+
+    def dsave_go():
+        try:
+            e = editor()
+            k = st["dk"]
+            have = e.details(k)
+            vals = {}
+            for name, v in dvars.items():
+                if name in have:
+                    vals[name] = v.get() if isinstance(v, tk.BooleanVar) else number(v, E.DETAIL[name][1], 1023)
+            e.set_details(k, **vals)
+            e.write(root, "Save Editor - details")
+        except Exception as ex:
+            return say(f"Nothing was changed: {ex}.", "#a33")
+        load_saves()
+        dshow()
+        say(f"Saved {e.name(k)}'s details. The old save is in Saves > Backups.", "#1a7f37")
+
+    dlist.bind("<<ListboxSelect>>", dshow)
+    dlist.bind("<<Cleared>>", lambda _: dsave.configure(state="disabled"))
+    dsave.configure(command=dsave_go)
+
+    # ---- lineups and the pitching staff --------------------------------------------------------------------------
+    # (a club's four lineups, each nine in batting order with their positions, and its staff's roles; each role keeps
+    # its number of pitchers: who fills it changes)
+    lf = ttk.Frame(book, padding=10)
+    book.add(lf, text="Lineups")
+    ltop = ttk.Frame(lf)
+    ltop.grid(row=0, column=0, columnspan=2, sticky="w")
+    lclub, lwhich = tk.StringVar(), tk.StringVar(value=E.LINEUPS[0])
+    ttk.Label(ltop, text="Club").pack(side="left")
+    lclub_box = ttk.Combobox(ltop, textvariable=lclub, state="readonly", width=18)
+    lclub_box.pack(side="left", padx=(8, 16))
+    ttk.Label(ltop, text="Lineup").pack(side="left")
+    lwhich_box = ttk.Combobox(ltop, textvariable=lwhich, values=list(E.LINEUPS), state="readonly", width=18)
+    lwhich_box.pack(side="left", padx=(8, 0))
+    lcols = ttk.Frame(lf)
+    lcols.grid(row=1, column=0, sticky="nw", pady=(8, 0))
+    lrows = []
+    for i in range(9):
+        ttk.Label(lcols, text=f"{i + 1}.").grid(row=i, column=0, sticky="e", padx=(0, 4))
+        pv, posv = tk.StringVar(), tk.StringVar()
+        pb = ttk.Combobox(lcols, textvariable=pv, state="readonly", width=20)
+        pb.grid(row=i, column=1, pady=1, sticky="w")
+        qb = ttk.Combobox(lcols, textvariable=posv, state="readonly", width=4)
+        qb.grid(row=i, column=2, padx=(6, 0), sticky="w")
+        lrows.append((pv, posv, pb, qb))
+    lsave = ttk.Button(lcols, text="Save lineup", state="disabled")
+    lsave.grid(row=9, column=1, columnspan=2, sticky="e", pady=(8, 0))
+    scol = ttk.Frame(lf)
+    scol.grid(row=1, column=1, sticky="nw", pady=(8, 0), padx=(24, 0))
+    srows = []  # (role, var)
+    PTEXT = "P (the day's starter)"
+    lst_ = dict(keys=[], names={}, roles={})
+
+    def lfill(*_):
+        names = xclubs()
+        lclub_box.configure(values=names)
+        if lclub.get() not in names and names:
+            lclub.set(names[0])
+        if lclub.get() not in names:
+            return
+        try:
+            e = editor()
+            club = names.index(lclub.get())
+            L = e.lineups(club)
+        except Exception as ex:
+            return say(f"Can't read that save: {ex}", "#a33")
+        keys = [k for k in L["keys"] if k and k != 0xFFFFFFFF]
+        pit = {k: e.positions(k)[0] in E.PITCHER for k in keys}
+        lab = {k: f"{e.name(k)} ({E.PRIMARY.get(e.positions(k)[0], '')})" for k in keys}
+        lst_.update(keys=keys, names=lab, club=club, lineups=L["lineups"], roles=L["roles"])
+        hitters = sorted((k for k in keys if not pit[k]), key=lambda k: lab[k])
+        pitchers = sorted((k for k in keys if pit[k]), key=lambda k: lab[k])
+        which = E.LINEUPS.index(lwhich.get())
+        dh = which in (0, 2)
+        for i, (k, pos) in enumerate(L["lineups"][which]):
+            pv, posv, pb, qb = lrows[i]
+            if pos == "P":
+                pb.configure(values=[PTEXT], state="disabled")
+                pv.set(PTEXT)
+                qb.configure(values=["P"], state="disabled")
+            else:
+                pb.configure(values=[lab[h] for h in hitters], state="readonly")
+                pv.set(lab.get(k, ""))
+                qb.configure(values=[p for p in E.LINE_POS[1:] if dh or p != "DH"], state="readonly")
+            posv.set(pos)
+        for w_ in scol.winfo_children():
+            w_.destroy()
+        srows.clear()
+        r = 0
+        for role in E.ROLES:
+            for j, k in enumerate(L["roles"][role]):
+                ttk.Label(scol, text=E.ROLE_NAMES[role] + (f" {j + 1}" if len(L["roles"][role]) > 1 else "")).grid(
+                    row=r, column=0, sticky="w", padx=(0, 8))
+                v = tk.StringVar(value=lab.get(k, ""))
+                b_ = ttk.Combobox(scol, textvariable=v, values=[lab[p] for p in pitchers], state="readonly",
+                                  width=22)
+                b_.grid(row=r, column=1, pady=1, sticky="w")
+                srows.append((role, v))
+                r += 1
+        sb = ttk.Button(scol, text="Save pitching staff", command=ssave_go)
+        sb.grid(row=r, column=1, sticky="e", pady=(8, 0))
+        lsave.configure(state="normal")
+
+    def by_label(text):
+        return next((k for k, t in lst_["names"].items() if t == text), None)
+
+    def lsave_go():
+        which = E.LINEUPS.index(lwhich.get())
+        order = []
+        for pv, posv, pb, qb in lrows:
+            if pv.get() == PTEXT:
+                order.append((None, "P"))
+            else:
+                order.append((by_label(pv.get()), posv.get()))
+        try:
+            e = editor()
+            e.set_lineup(lst_["club"], which, order)
+            e.write(root, "Save Editor - lineup")
+        except Exception as ex:
+            return say(f"Nothing was changed: {ex}.", "#a33")
+        load_saves()
+        lfill()
+        say(f"Saved the {lclub.get()}' lineup {lwhich.get()}. The old save is in Saves > Backups.", "#1a7f37")
+
+    def ssave_go():
+        roles = {r_: [] for r_ in E.ROLES}
+        for role, v in srows:
+            roles[role].append(by_label(v.get()))
+        try:
+            e = editor()
+            e.set_roles(lst_["club"], roles)
+            e.write(root, "Save Editor - pitching staff")
+        except Exception as ex:
+            return say(f"Nothing was changed: {ex}.", "#a33")
+        load_saves()
+        lfill()
+        say(f"Saved the {lclub.get()}' pitching staff. The old save is in Saves > Backups.", "#1a7f37")
+
+    ttk.Label(lf, foreground="#666", wraplength=600, justify="left", text=(
+        "Without the DH the pitcher bats, and it's whoever starts that day. Each bullpen role keeps its number of "
+        "pitchers; pick who fills it. The game may rework a computer club's lineups as it plays.")).grid(
+        row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
+    lsave.configure(command=lsave_go)
+    lclub_box.bind("<<ComboboxSelected>>", lfill)
+    lwhich_box.bind("<<ComboboxSelected>>", lfill)
+    book.bind("<<NotebookTabChanged>>", lambda _: book.select() == str(lf) and lfill(), add="+")
+
     # ---- free agents ---------------------------------------------------------------------------------------------
     # (a free agent signed into the roster slot of a player the club lets go, a hitter for a hitter and a pitcher for
     # a pitcher; in a dynasty with a contract, and into the game's log of moves, so League News has the signing)
     ff = ttk.Frame(book, padding=10)
-    book.add(ff, text="Free Agents")
+    book.add(ff, text="Roster Moves")
     ff.columnconfigure(1, weight=1)
     fq = tk.StringVar()
+    fmode = tk.StringVar(value="sign")
+    fmodes = ttk.Frame(ff)
+    fmodes.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
+    for v_, t_ in (("sign", "Sign a free agent"), ("up", "Call up from the farm")):
+        ttk.Radiobutton(fmodes, text=t_, value=v_, variable=fmode, command=lambda: ffill()).pack(side="left",
+                                                                                              padx=(0, 14))
     fline = ttk.Frame(ff)
     fline.grid(row=0, column=0, columnspan=2, sticky="w")
-    ttk.Label(fline, text="Free agent").pack(side="left")
+    fline.grid_configure(row=1)
+    flabel = ttk.Label(fline, text="Free agent")
+    flabel.pack(side="left")
     fent = ttk.Entry(fline, textvariable=fq, width=20)
     fent.pack(side="left", padx=(10, 6))
     ttk.Button(fline, text="Find", command=lambda: ffill()).pack(side="left")
     ttk.Label(fline, text="(blank: all)", foreground="#666").pack(side="left", padx=6)
     fcols = ttk.Frame(ff)
-    fcols.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
+    fcols.grid(row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
     flist = tk.Listbox(fcols, height=12, width=30, exportselection=False)
     flist.grid(row=0, column=0, sticky="nw")
     fright = ttk.Frame(fcols)
     fright.grid(row=0, column=1, sticky="nw", padx=(16, 0))
     fclub = tk.StringVar()
-    ttk.Label(fright, text="Signs with").grid(row=0, column=0, sticky="w")
+    fwith = ttk.Label(fright, text="Signs with")
+    fwith.grid(row=0, column=0, sticky="w")
     fclub_box = ttk.Combobox(fright, textvariable=fclub, state="readonly", width=20)
     fclub_box.grid(row=0, column=1, sticky="w", padx=(8, 0))
-    ttk.Label(fright, text="Lets go").grid(row=1, column=0, sticky="nw", pady=(6, 0))
+    flets = ttk.Label(fright, text="Lets go")
+    flets.grid(row=1, column=0, sticky="nw", pady=(6, 0))
     frel = tk.Listbox(fright, height=8, width=26, exportselection=False)
     frel.grid(row=1, column=1, sticky="w", padx=(8, 0), pady=(6, 0))
     fpay_row = ttk.Frame(fright)
@@ -5292,7 +5537,7 @@ def save_editor_tool(frm, root, tk, ttk):
     ttk.Spinbox(fpay_row, textvariable=fyears, from_=1, to=E.MAX_YEARS, width=3).pack(side="left")
     ttk.Label(fpay_row, text="years").pack(side="left", padx=4)
     fbar = ttk.Frame(ff)
-    fbar.grid(row=2, column=0, columnspan=2, sticky="we", pady=(8, 0))
+    fbar.grid(row=3, column=0, columnspan=2, sticky="we", pady=(8, 0))
     fgo = ttk.Button(fbar, text="Sign", state="disabled")
     fgo.pack(side="right")
     fst = dict(fas=[], rel=[])
@@ -5309,13 +5554,33 @@ def save_editor_tool(frm, root, tk, ttk):
             e = editor()
         except Exception as ex:
             return say(f"Can't read that save: {ex}", "#a33")
+        up = fmode.get() == "up"
         for w_ in (fpay_l, fpay_row):
-            w_.grid() if not e.rosters else w_.grid_remove()
+            w_.grid() if not e.rosters and not up else w_.grid_remove()
+        flabel.configure(text="Farm player" if up else "Free agent")
+        fwith.configure(text="Club" if up else "Signs with")
+        flets.configure(text="Sends down" if up else "Lets go")
+        fgo.configure(text="Call up" if up else "Sign")
         names = xclubs()
         fclub_box.configure(values=names)
         if fclub.get() not in names and names:
             fclub.set(names[0])
         t = fq.get().strip().lower()
+        if up:  # (the club's farm teams' players, with their level)
+            db_ = database()
+            if not db_ or fclub.get() not in names:
+                return
+            try:
+                farm = e.farm(names.index(fclub.get()), db_)
+            except Exception as ex:
+                return say(f"Can't read that save: {ex}", "#a33")
+            teams = e.team_keys()
+            rows = [(k, db_.levels.get(teams[i], "")) for i in farm for k in e.roster(i) if k and k != 0xFFFFFFFF]
+            rows = [(k, lv) for k, lv in rows if t in e.name(k).lower()]
+            fst["fas"] = [k for k, _ in rows]
+            for k, lv in rows:
+                flist.insert("end", f"{fpos(e, k):3s}  {e.name(k)}" + (f"  ({lv})" if lv else ""))
+            return say("" if rows else "No farm players by that name for this club.")
         fst["fas"] = [k for k in e.free_agents() if t in e.name(k).lower()][:400]
         for k in fst["fas"]:
             flist.insert("end", f"{fpos(e, k):3s}  {e.name(k)}")
@@ -5340,7 +5605,18 @@ def save_editor_tool(frm, root, tk, ttk):
 
     def fsign():
         if not flist.curselection() or not frel.curselection():
-            return say("Pick a free agent, and the player he takes the place of.", "#a33")
+            return say("Pick a player, and the one he takes the place of.", "#a33")
+        if fmode.get() == "up":
+            try:
+                e = editor()
+                e.call_up(xclubs().index(fclub.get()), fst["fas"][flist.curselection()[0]],
+                          fst["rel"][frel.curselection()[0]], database())
+                e.write(root, "Save Editor - call-up")
+            except Exception as ex:
+                return say(f"Nothing was changed: {ex}.", "#a33")
+            load_saves()
+            ffill()
+            return say(f"{e.changed[-1]}. The old save is in Saves > Backups.", "#1a7f37")
         try:
             e = editor()
             k = fst["fas"][flist.curselection()[0]]
@@ -5361,7 +5637,7 @@ def save_editor_tool(frm, root, tk, ttk):
         say(f"{e.changed[-1]}. The old save is in Saves > Backups.", "#1a7f37")
 
     flist.bind("<<ListboxSelect>>", frel_fill)
-    fclub_box.bind("<<ComboboxSelected>>", frel_fill)
+    fclub_box.bind("<<ComboboxSelected>>", lambda _: ffill() if fmode.get() == "up" else frel_fill())
     frel.bind("<<ListboxSelect>>", lambda _: fgo.configure(state="normal" if frel.curselection() else "disabled"))
     fent.bind("<Return>", ffill)
     fgo.configure(command=fsign)
@@ -5476,9 +5752,9 @@ def save_editor_tool(frm, root, tk, ttk):
     def kind_tabs():
         """a roster save has players and rosters, no season: its dynasty-only tabs hidden"""
         rost = bool(saves) and box.current() >= 0 and saves[box.current()]["type"] == "Rosters"
-        for f_ in (cf, rf, bf, tf):
+        for f_ in (rf, bf, tf):
             book.tab(f_, state="hidden" if rost else "normal")
-        if rost and book.select() in (str(cf), str(rf), str(bf), str(tf)):
+        if rost and book.select() in (str(rf), str(bf), str(tf)):
             book.select(pf)
 
     def load_saves():
@@ -5499,8 +5775,10 @@ def save_editor_tool(frm, root, tk, ttk):
         team_refresh()
 
     box.bind("<<ComboboxSelected>>", lambda _: (say(""), load_sources(), [(lst.delete(0, "end"), b.configure(
-        state="disabled")) for lst, b in ((plist, psave), (alist, asave), (clist, csave), (nlist, nsave))],
-        kind_tabs(), team_refresh(), book.select() == str(xf) and xload(), book.select() == str(ff) and ffill()))
+        state="disabled")) for lst, b in ((plist, psave), (alist, asave), (clist, csave), (nlist, nsave),
+                                     (dlist, dsave))],
+        kind_tabs(), team_refresh(), book.select() == str(xf) and xload(), book.select() == str(ff) and ffill(),
+        book.select() == str(lf) and lfill()))
     return lambda: (say(""), load_saves())
 
 

@@ -1,0 +1,48 @@
+"""Every Save Editor change at once, on copies of saves (the saves are left as they are): ratings, positions, info,
+name, contract, pitching, details, a lineup, the closer, a trade, a free agent signed and a call-up, then the save's
+signature, each change read back, the CSV export, and for a dynasty League News and the comparison with the original.
+python tests/test_editor_saves.py <game folder (for its database)> <save folder> [<save folder> ...]
+(the save folders hold a data.dat: dynasties and Xbox roster saves; the Royals and Yankees are used)"""
+import sys
+import shutil, tempfile, os, datetime, csv, struct, editor05 as E, news05 as N, saves05 as S, rosters05 as R
+db = N.Database(sys.argv[1])
+C,_=S._lib()
+def club(n): return next(j for j,x in enumerate(db.franchises) if db.club(x)==n)
+KC, NY = club("Royals"), club("Yankees")
+def run(src):
+    d=tempfile.mkdtemp(); f=os.path.join(d,"S"); shutil.copytree(src, f)
+    ed=E.open_save(f); dyn = not ed.rosters
+    pit=lambda x: ed.positions(x)[0] in E.PITCHER
+    k=ed.find("Mike Sweeney")[0][0]; g=ed.find("Zack Greinke")[0][0]
+    r=ed.ratings(k); r["contact_r"]=min(100,r["contact_r"]+5); ed.set_ratings(k,**r)
+    ed.set_positions(k,4,13); i=ed.info(k); ed.set_info(k,5,i["bats"],i["throws"],i["height"],i["weight"]+5,i["born"])
+    ed.set_name(k,"Michael","Sweeney"); ed.set_contract(k, 9_000_000, 3)
+    p=ed.pitches(g); ed.set_pitching(g, 90, p["fastball"]["control"], p["fastball"]["velocity"])
+    ed.set_details(k, discipline=90, stance=12)
+    L=ed.lineups(KC); o=L["lineups"][0]; o[0],o[1]=o[1],o[0]; ed.set_lineup(KC,0,o)
+    rl=dict(L["roles"]); rl["CP"],rl["SU"]=rl["SU"][:1],rl["CP"]+rl["SU"][1:]; ed.set_roles(KC,rl)
+    b=[x for x in ed.roster(NY) if pit(x) and x!=g][:1]; a=[x for x in ed.roster(KC) if pit(x) and x not in rl["CP"]][:1]
+    ed.trade(KC,a,NY,b,db.franchises)
+    fa=[x for x in ed.free_agents() if not pit(x)][0]; rel=[x for x in ed.roster(KC) if not pit(x) and x!=k][-1]
+    ed.sign(fa, KC, rel, 800_000 if dyn else None, 1 if dyn else None, db.franchises)
+    fm=ed.farm(KC, db); up=[x for x in ed.roster(fm[0]) if x and x!=0xFFFFFFFF and not pit(x)][0]; down=[x for x in ed.roster(KC) if not pit(x) and x not in (k,fa)][-1]
+    ed.call_up(KC, up, down, db)
+    if dyn:
+        hurt=[x for x,row in ed._rows().items() if row<3250 and x and ed.injury(x)]
+        if hurt: ed.set_injury_days(hurt[0], 3)
+    out=ed.built(); open(os.path.join(f,"data.dat"),"wb").write(out)
+    ok_sig = C.verify_xbox(out) if dyn else bool(R.read(out))
+    e2=E.open_save(f)
+    checks = dict(sig=ok_sig, rating=e2.ratings(k)["contact_r"]==r["contact_r"], pos=e2.positions(k)==(4,13),
+        name=e2.name(k)=="Michael Sweeney", contract=e2.contract(k)==(9_000_000,3), stamina=e2.pitches(g)["stamina"]==90,
+        details=e2.details(k)["discipline"]==90 and e2.details(k)["stance"]==12,
+        lineup=e2.lineups(KC)["lineups"][0][0]==o[0], closer=e2.lineups(KC)["roles"]["CP"]==rl["CP"],
+        trade=a[0] in e2.roster(NY) and b[0] in e2.roster(KC), signed=fa in e2.roster(KC) and rel in e2.free_agents(),
+        callup=up in e2.roster(KC) and down in e2.roster(fm[0]))
+    p_=os.path.join(d,"r.csv"); e2.export_csv(p_); checks["csv"]=len(open(p_).readlines())>3000
+    if dyn:
+        s=N.read_save(out); s["ledger"]={}; news=N.build(s, db); checks["news"]=bool(news["stories"])
+        res=E.compare(src, f, club=lambda i: db.club(db.franchises[i])); checks["compare"]=any(n=="Michael Sweeney" for n,_ in res)
+    print(src.split("/")[-1], "all ok" if all(checks.values()) else {k_:v for k_,v in checks.items() if not v})
+for src in sys.argv[2:]:
+    run(src)
