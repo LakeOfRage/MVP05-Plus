@@ -1,5 +1,6 @@
 """Every wording of League News' top-prospect call-up and veteran send-down stories (news05.prospect_up_story,
-veteran_down_story) and of the sentence tying a move to a teammate's injured-list trip (il_link), each with a spread of players: ages and none, 5 to 21 seasons (8, 11 and 18 for "an"), a run
+veteran_down_story) of the sentence tying a move to a teammate's injured-list trip (il_link), and of the new closer, trading block
+and injury history stories (closer_story, block_story, block_trade_line, il_history_line), each with a spread of players: ages and none, 5 to 21 seasons (8, 11 and 18 for "an"), a run
 or none, hitters and pitchers playing well, badly, barely; last season or none; contracts of one year, more, or
 none; clubs whose names end in Sox. Every wording must be reached, and none may read wrong: a/an, "1 games",
 double spaces, stray punctuation, a missing number, a sentence without its full stop.
@@ -79,6 +80,31 @@ for _ in range(60):
             problems += check("Head", "Body" + line, f"injured-list link up={up} gap={gap} {length} {injury!r}")
             if not line.startswith(" ") or not line.endswith("."):
                 problems.append(f"injured-list link reads wrong: {line!r}")
+        # a new closer; a player on the trading block; a trade of one who'd been on it; an injury's history
+        for where, old, how in itertools.product(("setup", "middle relief", "long relief", "the rotation",
+                                                  "the injured list", "gone", ""), (True, False), ("poor", "")):
+            line = N.form_text(rng.choice(pit_lines), True)[0]
+            f = dict(club=club, full=full, city="Boston" if "Sox" in club else "Kansas City", who="LHP Jeremy Affeldt",
+                     last="Affeldt", old_who="RHP Scott Sullivan" if old else None, old_last="Sullivan" if old else None,
+                     where=where, line=rng.choice((line, "")), old_line=N.form_text(rng.choice(pit_lines), True)[0],
+                     old_how=how)
+            h, b = N.closer_story(make_P(rng), f)
+            problems += check(h, b, f"closer {f}")
+        for pit, con, age in itertools.product((True, False), (None, (4_000_000, 1), (2_200_000, 3)), (None, 26, 35)):
+            line = N.form_text(rng.choice(pit_lines if pit else hit_lines), pit)[0]
+            f = dict(club=club, full=full, who="OF Steve Brassard", last="Brassard", line=line, contract=con,
+                     year=2007, age=age)
+            h, b = N.block_story(make_P(rng), f)
+            problems += check(h, b, f"block {f}")
+        problems += check("Head", "Body" + N.block_trade_line(make_P(rng), dict(club=club, last="Brassard",
+                                                                                  since=21700)), "block trade")
+        for n, same, injury, ly in itertools.product((1, 2, 3, 6), (None, 21700), ("a pulled hamstring", ""),
+                                                     (True, False)):
+            line = N.il_history_line(make_P(rng), dict(n=n, same=same, injury=injury, last_year=ly))
+            if line:
+                problems += check("Head", "Body." + line, f"injury history n={n} same={same}")
+            if line and (not line.startswith(" ") or not line.endswith(".")):
+                problems.append(f"injury history reads wrong: {line!r}")
 missing = sorted(f"{t[0]}/{n} #{i}" for t, n in opts.items() for i in range(n) if (t[0], n, i) not in seen)
 for p in sorted(set(problems))[:40]:
     print("FAIL", p)

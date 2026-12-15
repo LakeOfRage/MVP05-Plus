@@ -3101,6 +3101,20 @@ def build(save, db):
                             raw_teams=list(teams_),
                             teams=[db.org_of.get(t, t) for t in teams_], players=list(players), mine=mine(*teams_)))
 
+    clubs_log = (save.get("ledger") or {}).get("clubs_log") or {}
+
+    def on_block_since(ci, k, d):
+        """the day player k went on club ci's trading block, if he was on it in the run before day d (the ledger's
+        club history: the first entry of his last unbroken stretch on it), else None: also None when he was on it
+        already the first time League News looked (when he went on it isn't known)"""
+        ent = [e for e in clubs_log.get(ci, []) if e["day"] < d]
+        if not ent or k not in (ent[-1].get("block") or []):
+            return None
+        j = len(ent) - 1
+        while j > 0 and k in (ent[j - 1].get("block") or []):
+            j -= 1
+        return ent[j]["day"] if j > 0 else None
+
     # (the dynasty's past, from League News' own archive: callbacks in this season's stories)
     arch = {int(y): v for y, v in ((save.get("ledger") or {}).get("seasons") or {}).items()}
 
@@ -3298,6 +3312,17 @@ def build(save, db):
             body += P("x", f" A big pickup for {db.city(buyer)}.", f" It's a significant addition for "
                       f"{db.city(buyer)}.", f" {db.city(buyer)} lands the biggest name in the deal.", f" {db.city(buyer)} gets the best player in it.",
                       f" It's a coup for {db.city(buyer)}.", f" {db.city(buyer)} comes out of it with the prize.")
+        for side in (a, b):  # (a player in it who'd been on his club's trading block: since when)
+            since_ = None
+            if side["team"] in db.franchises:
+                ci = str(db.franchises.index(side["team"]))
+                for p_ in side["players"]:
+                    since_ = on_block_since(ci, p_, tr["day"])
+                    if since_:
+                        body += block_trade_line(P, dict(club=db.club(side["team"]), last=last(p_), since=since_))
+                        break
+            if since_:
+                break
         add(score, "Trade", head.replace("  ", " "), body, tr["day"], [a["team"], b["team"]],
             a["players"] + b["players"])
         stories[-1]["trade"] = tr
@@ -3313,6 +3338,9 @@ def build(save, db):
         if (k_, placed_) not in known_:
             trips.append(dict(player=k_, club=i_, placed=placed_, length=length_, kind=kinds_.get(k_), seen=None,
                               off=None))
+
+    def P_hist(k):
+        return lambda tag, *o: _pick(f"{k}{today}{tag}ih", *o)
 
     def il_cause(k, club_i, d, up_):
         """the teammate whose trip to (up_) or from the injured list the move on day d was for: (key, trip), or None.
@@ -3332,6 +3360,57 @@ def build(save, db):
             return None
         c_.sort(key=lambda t_: ((db.save_code.get(t_["player"]) in (0, 10)) != pit, abs(t_["placed"] - d)))
         return c_[0]["player"], c_[0]
+
+    def new_closers_and_blocks():
+        """from the ledger's club history: a new closer (the last ten days), and a player newly put on a trading block
+        (the last ten days, and still on it)"""
+        if not today:
+            return
+        listed_ = save.get("listed", {})
+        for ci, ent in clubs_log.items():
+            i = int(ci)
+            if i >= len(db.franchises) or len(ent) < 2:
+                continue
+            t = db.franchises[i]
+            # the closer
+            for j in range(len(ent) - 1, 0, -1):
+                if ent[j]["day"] < today - 10:
+                    break
+                new_, old_ = ent[j]["roles"].get("CP") or [], ent[j - 1]["roles"].get("CP") or []
+                if new_ and new_ != old_:
+                    k = new_[0]
+                    o = old_[0] if old_ else None
+                    where = ""
+                    if o is not None:
+                        role_ = next((r for r, ks in ent[-1]["roles"].items() if o in ks), None)
+                        where = {"SU": "setup", "MR": "middle relief", "LR": "long relief", "SP": "the rotation"}.get(role_) \
+                            or ("the injured list" if o in listed_ else "gone" if o not in save["rosters"].get(i, []) else "")
+                    line, _ = form_text(stats["pit"].get(k), True)
+                    oline, ohow = form_text(stats["pit"].get(o), True) if o else ("", "")
+                    Pc = lambda tag, *opts, _k=k, _d=ent[j]["day"]: _pick(f"{_k}{_d}{tag}cl", *opts)
+                    head, body = closer_story(Pc, dict(club=db.club(t), full=db.full(t), city=db.city(t), who=who(k),
+                                                       last=last(k), old_who=who(o) if o else None,
+                                                       old_last=last(o) if o else None, where=where,
+                                                       line=line, old_line=oline,
+                                                       old_how=ohow))
+                    score = 0.9 * (0.6 + db.importance(k)) * (contention(t) if t else 1.0)
+                    add(score, "Bullpen", head, body, ent[j]["day"], [t], [k] + ([o] if o else []), "Closer")
+                    break
+            # the trading block: put on it in the last ten days, still on it now
+            now_block = ent[-1].get("block") or []
+            for k in now_block:
+                since = on_block_since(ci, k, today + 1)
+                if since is None or since < today - 10 or k not in save["rosters"].get(i, []):
+                    continue
+                pit = db.save_code.get(k) in (0, 10)
+                line, _ = form_text(stats["pit" if pit else "bat"].get(k), pit)
+                Pb = lambda tag, *opts, _k=k, _d=since: _pick(f"{_k}{_d}{tag}tb", *opts)
+                head, body = block_story(Pb, dict(club=db.club(t), full=db.full(t), who=who(k), last=last(k),
+                                                  line=line,
+                                                  contract=(save.get("contracts") or {}).get(k),
+                                                  year=day(today).year, age=db.age(k, day(today))))
+                score = 0.7 * (0.4 + db.importance(k)) * (contention(t) if t else 1.0)
+                add(score, "Trade talk", head, body, since, [t], [k], "Trading block")
 
     def season_left(t, d):
         """the share of club t's schedule still to play after day d (1 before the season)"""
@@ -3514,6 +3593,7 @@ def build(save, db):
         stories[-1]["move"] = mv
         stories[-1]["from_"] = before if before is not NEW else None
 
+    new_closers_and_blocks()
     hurt_keys = {h["player"] for h in save["hurt"]}
     POS_AT = {"C": "catcher", "1B": "first base", "2B": "second base", "3B": "third base", "SS": "shortstop",
               "OF": "the outfield", "DH": "designated hitter"}
@@ -3683,6 +3763,16 @@ def build(save, db):
             body = f"{who(k)}{where} is out{with_} {out}."
         if kind and big_club and imp > 0.5 and days > 3:  # (the headline names it: "Padres lose Park to a torn rotator cuff")
             head = f"{db.club(t)} lose {last(k)} to {kind}" + (" for the season" if rest_of_year else "")
+        # (his history: his trips to the list this season, and the same injury before, from League News' ledger)
+        tr_ = [t_ for t_ in trips if t_["player"] == k]
+        yr_ = day(today).year if today else None
+        this_yr = sorted({t_["placed"] for t_ in tr_ if yr_ and day(t_["placed"]).year == yr_})
+        now_t = max((t_ for t_ in tr_ if t_.get("off") is None), key=lambda t_: t_["placed"], default=None)
+        same_ = [t_["placed"] for t_ in tr_ if t_.get("kind") == h["kind"] and t_.get("off") is not None
+                 and (not now_t or t_["placed"] != now_t["placed"]) and yr_ and day(t_["placed"]).year >= yr_ - 1]
+        if big_club and (len(this_yr) >= 2 or same_):
+            body += il_history_line(P_hist(k), dict(n=len(this_yr), same=max(same_) if same_ else None, injury=kind,
+                                                    last_year=bool(same_) and day(max(same_)).year < yr_))
         repl = None
         if big_club and imp > 0.35 and days >= 10 and not (postseason and db.org_of.get(t, t) not in in_playoffs):
             line_, repl = fill_in(k, t, days)
@@ -4661,6 +4751,95 @@ def form_text(line, pitcher, past=False):
     how = "good" if ab >= 80 and (avg >= .285 or line.get("hr", 0) / ab >= .05) else \
         "poor" if ab >= 50 and avg < .220 else ""
     return t, how
+
+
+def _md(d):
+    """ "June 12" for a game day"""
+    dt = day(d)
+    return f"{dt.strftime('%B')} {dt.day}"
+
+
+def closer_story(P, f):
+    """(head, body) for a new closer: f has club, full, who/last (the new one), old_who/old_last (or None), where
+    (what became of the old one: "setup", "middle relief", "the rotation", "long relief", "the injured list",
+    "gone", "" for a role no longer his), line (the new one's season, words after "He's"), old_line (the old one's),
+    old_how ("poor" when he'd been struggling)"""
+    c, L, w = f["club"], f["last"], f["who"]
+    ol, ow = f.get("old_last"), f.get("old_who")
+    heads = [f"{c} name {L} closer", f"{L} takes over as {c} closer", f"{L} gets the ninth for the {c}",
+             f"New closer in {f.get('city') or c}: {L}", f"{c} hand {L} the closer's job"]
+    if ol:
+        heads += [f"{ol} out as {c} closer", f"{c} replace {ol} with {L} in the ninth", f"{L} in, {ol} out as {c} closer"]
+    head = P("ch", *heads)
+    body = P("cb", f"The {f['full']} have a new closer: {w}.", f"{w} is the {_poss(f['full'])} new closer.",
+             f"The ninth inning belongs to {w} now: the {f['full']} made him their closer.",
+             f"The {f['full']} gave the closer's job to {w}.")
+    if ow:
+        where = f.get("where") or ""
+        gone = {"setup": f" {ow} moves to a setup role.", "middle relief": f" {ow} moves to middle relief.",
+                "long relief": f" {ow} moves to long relief.", "the rotation": f" {ow} moves into the rotation.",
+                "the injured list": f" He takes over for {ow}, who's on the injured list.",
+                "gone": f" {ow}, the old closer, is no longer with the club."}.get(where, f" He takes over from {ow}.")
+        body += gone
+        if f.get("old_line") and f.get("old_how") == "poor":
+            body += P("cp", f" {ol} had been {f['old_line']}.", f" {ol} was {f['old_line']} in the role.",
+                      f" It hadn't gone well for {ol}: he was {f['old_line']}.")
+    if f.get("line"):
+        body += P("cl", f" {L} has been {f['line']} this season.", f" {L} comes in {f['line']}.",
+                  f" This season {L} is {f['line']}.")
+    return head, body
+
+
+def block_story(P, f):
+    """(head, body) for a player put on his club's trading block: f has club, full, who, last, line (his season,
+    words after "He's been"), contract ((pay, years) or None), year, age"""
+    c, L, w = f["club"], f["last"], f["who"]
+    head = P("bh", f"{c} shopping {L}", f"{L} on the trading block", f"{c} put {L} on the block",
+             f"{L} available, {c} say", f"Trade talk: {c} listen on {L}", f"{c} open to dealing {L}")
+    body = P("bb", f"The {f['full']} have put {w} on the trading block.",
+             f"{w} is available: the {f['full']} put him on the trading block.",
+             f"The {f['full']} are shopping {w}.", f"{w} is on the {_poss(f['full'])} trading block.",
+             f"The {f['full']} are taking calls on {w}.")
+    if f.get("line"):
+        body += P("bl", f" He's been {f['line']} this season.", f" This season he's been {f['line']}.")
+    con = f.get("contract")
+    if con:
+        pay, yrs = con
+        body += (P("bc", f" He's signed through {f['year'] + yrs - 1} at {money(pay)} a year.",
+                   f" He's owed {money(pay)} a year through {f['year'] + yrs - 1}.") if yrs > 1 else
+                 P("bc", f" His {money(pay)} contract is up after the season.",
+                   f" He's in the last year of a {money(pay)} deal."))
+    if f.get("age") and f["age"] >= 33:
+        rental = con and con[1] == 1  # (only a deal that's up after the season makes him a rental)
+        body += P("ba", f" He's {f['age']}.", *((f" At {f['age']}, he may be a rental for a contender.",) if rental else
+                                                 (f" He's {f['age']}, and the {c} may be ready to move on.",)))
+    return head, body
+
+
+def block_trade_line(P, f):
+    """the sentence for a trade story when a player in it had been on his club's trading block: f has club, last,
+    since (a game day)"""
+    return P("bt", f" The {f['club']} had been shopping {f['last']} since {_md(f['since'])}.",
+             f" {f['last']} had been on the {_poss(f['club'])} trading block since {_md(f['since'])}.",
+             f" The {f['club']} had put {f['last']} on the block on {_md(f['since'])}.")
+
+
+def il_history_line(P, f):
+    """the injury story's sentence on his history: f has n (his trips to the list this season, this one counted),
+    same (the day of an earlier trip this season or last for the same injury, or None), injury ("a pulled
+    hamstring"). "" when there's nothing to say"""
+    out = ""
+    if f.get("n", 0) >= 2:
+        nth = {2: "second", 3: "third", 4: "fourth", 5: "fifth"}.get(f["n"], _ord(f["n"]))
+        out += P("ih", f" It's his {nth} trip to the injured list this season.",
+                 f" It's the {nth} time this season he's gone on the injured list.",
+                 f" He's been on the injured list {_num(f['n'] - 1)} other time{'s' if f['n'] > 2 else ''} this season.")
+    if f.get("same") and f.get("injury"):
+        when = _md(f["same"]) + (" last season" if f.get("last_year") else "")
+        out += P("is", f" He went on the list with {f['injury']} back on {when}, too.",
+                 f" It's the same injury that sent him to the list on {when}.",
+                 f" He was out with {f['injury']} once before, on {when}.")
+    return out
 
 
 def il_link(P, f):
