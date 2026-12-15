@@ -2109,7 +2109,8 @@ def record_il(led, save):
     only who's on one now, the game's log neither the placing nor the return): led["il"] {key: [dict(club (the
     roster block, 0-29 a big-league club), placed (day), length (15/60), kind (the injury, if he's still hurt), seen
     (the last day he was seen on it), off (the first day he was seen off it, else None))]}, a trip a season's
-    long. For the moves' stories: a call-up when a teammate went on the list, a send-down when one came off it.
+    long, all kept (a player's history of them). For the moves' stories: a call-up when a teammate went on the list,
+    a send-down when one came off it.
     True if anything changed"""
     il = led.setdefault("il", {})
     played = [g["day"] for g in save["games"] if g["played"]]
@@ -2135,12 +2136,6 @@ def record_il(led, save):
             if t["off"] is None and (int(ks) not in listed or listed[int(ks)][1] != t["placed"]) and today > t["seen"]:
                 t["off"] = today
                 changed = True
-        keep = [t for t in trips if (t["off"] or today) >= today - 200]
-        if len(keep) != len(trips):
-            il[ks] = keep
-            changed = True
-        if not il[ks]:
-            del il[ks]
     return changed
 
 
@@ -2148,11 +2143,11 @@ def record_history(led, save):
     """What League News keeps from one run to the next for stories to draw on (each with the game day it was seen;
     nothing here writes a story yet):
       clubs_log {club 0-29: [dict(day, roles, lineups, block)]}: each club's pitching roles (SP LR MR SU CP), its four
-        lineups and its trading block, a new entry when any of them changes (the last 40 kept): a new closer, a
+        lineups and its trading block, a new entry when any of them changes (the last 1,200 kept): a new closer, a
         starter moved to the bullpen, a new leadoff man, a player put on the block or taken off it
       suspensions {key: [dict(club, start (first seen), days (left then), seen, off)]}: suspensions (injury kind 49)
       flags {key: [[day, top prospect, star power]]}: a change in either (the first run's are where they start)
-      standings {day: {club: [w, l]}}: each club's record on each day it's run (a season and a half kept)
+      standings {day: {club: [w, l]}}: each club's record on each day it's run (all kept: half a KB a day)
     True if anything changed"""
     played = [g["day"] for g in save["games"] if g["played"]]
     today = max(played) if played else None
@@ -2167,7 +2162,7 @@ def record_history(led, save):
         if last is None or any(json.dumps(last.get(f_), sort_keys=True) != json.dumps(now[f_], sort_keys=True)
                                for f_ in now):
             entries.append(dict(day=today, **now))
-            del entries[:-40]
+            del entries[:-1200]  # (about 1 KB each: 30 clubs' 1,200 at most some 34 MB, within the 50 MB allowed)
             changed = True
     sus = led.setdefault("suspensions", {})
     now_sus = {h["player"]: h for h in save.get("hurt", []) if h.get("kind") == 49}
@@ -2198,8 +2193,6 @@ def record_history(led, save):
     table = led.setdefault("standings", {})
     if str(today) not in table and save.get("records"):
         table[str(today)] = {str(i): list(r)[:2] for i, r in save["records"].items()}
-        for d_ in [d_ for d_ in table if int(d_) < today - 550]:
-            del table[d_]
         changed = True
     return changed
 
