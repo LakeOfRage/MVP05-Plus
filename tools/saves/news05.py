@@ -559,6 +559,7 @@ def read_save(data):
     pitch_ratings = _pitch_ratings(x)
     blocks = _trade_blocks(x)
     staff = _staff(x)
+    clubs = _club_state(x)
     all_stars = _all_stars(x)
     placed, listed = _placed(x)
     history = _history(x, marks)
@@ -568,7 +569,7 @@ def read_save(data):
         user = struct.unpack_from("<I", x, marks[len(marks) - 3] + 8)[0]
     return dict(name=name, kind=kind, records=records, games=games, trades=trades, moves=moves, hurt=hurt, blocks=blocks,
                 names=names, rosters=rosters, placed=placed, listed=listed, feed=feed, user=user, history=history,
-                careers=careers, contracts=contracts, positions=positions, born=born, pos_codes=codes, sec_codes=second, prospects=prospect, stars=star, speeds=speed, fielding=fielding, ratings=ratings, pitch_ratings=pitch_ratings, staff=staff, all_stars=all_stars)
+                careers=careers, contracts=contracts, positions=positions, born=born, pos_codes=codes, sec_codes=second, prospects=prospect, stars=star, speeds=speed, fielding=fielding, ratings=ratings, pitch_ratings=pitch_ratings, staff=staff, clubs=clubs, all_stars=all_stars)
 
 
 def _line(b):
@@ -1429,6 +1430,50 @@ def read_before(data):
     return _ratings(x), pl[2], _pitch_ratings(x), pl[0], _rosters(x)
 
 
+ROLE_KEYS = ("SP", "LR", "MR", "SU", "CP")
+LINE_POS = ("P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH")
+
+
+def _club_state(x):
+    """{franchise index 0-29: dict(roles={SP LR MR SU CP: [keys]}, lineups=[four [[key, position]...] in batting
+    order: vs RHP with DH, vs RHP without, vs LHP with, vs LHP without; the pitcher's key the day's starter],
+    block=[keys on the club's trading block])}: each big-league club's staff, lineups and trading block as the game
+    has them (a roster block: FORMAT_NOTES 5, editor05's lineups(); the trading block the tail's three keys)"""
+    import dynasty05 as DY
+    with DY._in_lib():
+        import xb2gc as X
+    try:
+        st = X._blocks(x, X.KEYX, X.SIG_X, 0x38CB)
+    except AssertionError:
+        return {}
+    out = {}
+    for i in range(30):
+        try:
+            o = st[i]
+            keys = list(struct.unpack_from("<25I", x, o + 192))
+            ok = lambda j: j < 25 and keys[j] not in (0, 0xFFFFFFFF)
+            lineups = []
+            for L in range(4):
+                b = o + 48 * L
+                slots = x[b:b + 10]
+                order = struct.unpack_from("<9i", x, b + 12)
+                lineups.append([[keys[slots[p]] if 0 <= p < 10 and ok(slots[p]) else None,
+                                 LINE_POS[p] if 0 <= p < 10 else "?"] for p in order])
+            n = struct.unpack_from("<I", x, o + 292)[0]
+            p_ = o + 300 + 4 * n
+            roles = {}
+            for role, cap in zip(ROLE_KEYS, (5, 3, 4, 2, 1)):
+                c = struct.unpack_from("<I", x, p_ + cap)[0]
+                roles[role] = [keys[j] for j in x[p_ + cap + 8:p_ + cap + 8 + c] if ok(j)]
+                p_ += cap + 8 + c
+            tail = st[i + 1] - 45
+            block = [k for k in struct.unpack_from("<3I", x, tail + 1) if k not in (0, 0xFFFFFFFF)]
+            out[i] = dict(roles=roles, lineups=lineups, block=block)
+        except (struct.error, IndexError, ValueError):
+            continue
+    return out
+
+
 def _staff(x):
     """{franchise index 0-29: dict(rotation [keys], long [keys])}: each big-league club's pitching staff as the game
     sets it, from the roster block's first and third byte rings (FORMAT_NOTES 3.1: roster-slot numbers into its 25):
@@ -1883,7 +1928,9 @@ def read_ledger(root, save):
                     positions=led.get("positions") or {}, position_moves=led.get("position_moves") or [],
                     seconds=led.get("seconds") or {}, lines=led.get("lines") or {}, moods=led.get("moods") or {},
                     ids=led.get("ids") or {}, gone=led.get("gone") or {}, edits=led.get("edits") or {},
-                    il=led.get("il") or {}, path=path)
+                    il=led.get("il") or {}, clubs_log=led.get("clubs_log") or {},
+                    suspensions=led.get("suspensions") or {}, flags=led.get("flags") or {},
+                    standings=led.get("standings") or {}, path=path)
     except (OSError, ValueError, AttributeError):
         return dict(months={}, honors=[], predictions={}, path=path)
 
@@ -2097,6 +2144,66 @@ def record_il(led, save):
     return changed
 
 
+def record_history(led, save):
+    """What League News keeps from one run to the next for stories to draw on (each with the game day it was seen;
+    nothing here writes a story yet):
+      clubs_log {club 0-29: [dict(day, roles, lineups, block)]}: each club's pitching roles (SP LR MR SU CP), its four
+        lineups and its trading block, a new entry when any of them changes (the last 40 kept): a new closer, a
+        starter moved to the bullpen, a new leadoff man, a player put on the block or taken off it
+      suspensions {key: [dict(club, start (first seen), days (left then), seen, off)]}: suspensions (injury kind 49)
+      flags {key: [[day, top prospect, star power]]}: a change in either (the first run's are where they start)
+      standings {day: {club: [w, l]}}: each club's record on each day it's run (a season and a half kept)
+    True if anything changed"""
+    played = [g["day"] for g in save["games"] if g["played"]]
+    today = max(played) if played else None
+    if today is None:
+        return False
+    changed = False
+    log = led.setdefault("clubs_log", {})
+    for i, st in (save.get("clubs") or {}).items():
+        entries = log.setdefault(str(i), [])
+        now = dict(roles=st["roles"], lineups=st["lineups"], block=st["block"])
+        last = entries[-1] if entries else None
+        if last is None or any(json.dumps(last.get(f_), sort_keys=True) != json.dumps(now[f_], sort_keys=True)
+                               for f_ in now):
+            entries.append(dict(day=today, **now))
+            del entries[:-40]
+            changed = True
+    sus = led.setdefault("suspensions", {})
+    now_sus = {h["player"]: h for h in save.get("hurt", []) if h.get("kind") == 49}
+    placed = save.get("placed", {})
+    for k, h in now_sus.items():
+        trips = sus.setdefault(str(k), [])
+        t = trips[-1] if trips and trips[-1]["off"] is None else None
+        if t is None:
+            trips.append(dict(club=placed.get(k), start=today, days=h.get("days"), seen=today, off=None))
+            changed = True
+        elif t["seen"] != today:
+            t["seen"] = today
+            changed = True
+    for ks, trips in sus.items():
+        if trips and trips[-1]["off"] is None and int(ks) not in now_sus and today > trips[-1]["seen"]:
+            trips[-1]["off"] = today
+            changed = True
+    flags = led.setdefault("flags", {})
+    stars = save.get("stars") or {}
+    for k, pr in (save.get("prospects") or {}).items():
+        if k not in save.get("names", {}):
+            continue
+        now = [bool(pr), stars.get(k, 0)]
+        rows = flags.setdefault(str(k), [])
+        if not rows or rows[-1][1:] != now:
+            rows.append([today] + now)
+            changed = True
+    table = led.setdefault("standings", {})
+    if str(today) not in table and save.get("records"):
+        table[str(today)] = {str(i): list(r)[:2] for i, r in save["records"].items()}
+        for d_ in [d_ for d_ in table if int(d_) < today - 550]:
+            del table[d_]
+        changed = True
+    return changed
+
+
 def update_ledger(root, save, db):
     """this save's season lines into the ledger as its month's newest (a month's lines are replaced by a later
     save's from the same month, and never by an earlier one), and its contracts (record_contracts); the ledger, for
@@ -2106,7 +2213,7 @@ def update_ledger(root, save, db):
         _write_ledger(led)
     if record_contracts(led, save, db):
         _write_ledger(led)
-    if record_il(led, save):
+    if record_il(led, save) | record_history(led, save):
         _write_ledger(led)
     stats = season_stats(save, db)
     played = [g["day"] for g in save["games"] if g["played"]]
@@ -2298,6 +2405,8 @@ def _write_ledger(led):
                        "seconds": led.get("seconds") or {}, "lines": led.get("lines") or {},
                        "moods": led.get("moods") or {}, "ids": led.get("ids") or {},
                        "gone": led.get("gone") or {}, "edits": led.get("edits") or {}, "il": led.get("il") or {},
+                       "clubs_log": led.get("clubs_log") or {}, "suspensions": led.get("suspensions") or {},
+                       "flags": led.get("flags") or {}, "standings": led.get("standings") or {},
                        "form": {d_: v for d_, v in (led.get("form") or {}).items()
                                 if int(d_) >= max(map(int, led.get("form") or {0: 0})) - 120}}, f)
         os.replace(led["path"] + ".part", led["path"])
