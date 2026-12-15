@@ -1882,7 +1882,8 @@ def read_ledger(root, save):
                     contracts_seen=led.get("contracts_seen") or [0, 0],
                     positions=led.get("positions") or {}, position_moves=led.get("position_moves") or [],
                     seconds=led.get("seconds") or {}, lines=led.get("lines") or {}, moods=led.get("moods") or {},
-                    ids=led.get("ids") or {}, gone=led.get("gone") or {}, edits=led.get("edits") or {}, path=path)
+                    ids=led.get("ids") or {}, gone=led.get("gone") or {}, edits=led.get("edits") or {},
+                    il=led.get("il") or {}, path=path)
     except (OSError, ValueError, AttributeError):
         return dict(months={}, honors=[], predictions={}, path=path)
 
@@ -2056,6 +2057,46 @@ def recycled_keys(led, save):
     return changed
 
 
+def record_il(led, save):
+    """Each player's trips to an injured list, as League News sees them from one save to the next (the save keeps
+    only who's on one now, the game's log neither the placing nor the return): led["il"] {key: [dict(club (the
+    roster block, 0-29 a big-league club), placed (day), length (15/60), kind (the injury, if he's still hurt), seen
+    (the last day he was seen on it), off (the first day he was seen off it, else None))]}, a trip a season's
+    long. For the moves' stories: a call-up when a teammate went on the list, a send-down when one came off it.
+    True if anything changed"""
+    il = led.setdefault("il", {})
+    played = [g["day"] for g in save["games"] if g["played"]]
+    today = max(played) if played else None
+    if today is None:
+        return False
+    kinds = {h["player"]: h.get("kind") for h in save.get("hurt", [])}
+    listed = save.get("listed", {})
+    changed = False
+    for k, (i, placed, length) in listed.items():
+        trips = il.setdefault(str(k), [])
+        t = next((t for t in trips if t["placed"] == placed and t["club"] == i), None)
+        if t is None:
+            trips.append(dict(club=i, placed=placed, length=length, kind=kinds.get(k), seen=today, off=None))
+            changed = True
+        elif t["seen"] != today:
+            t["seen"] = today
+            if t.get("kind") is None and kinds.get(k) is not None:
+                t["kind"] = kinds[k]
+            changed = True
+    for ks, trips in list(il.items()):
+        for t in trips:
+            if t["off"] is None and (int(ks) not in listed or listed[int(ks)][1] != t["placed"]) and today > t["seen"]:
+                t["off"] = today
+                changed = True
+        keep = [t for t in trips if (t["off"] or today) >= today - 200]
+        if len(keep) != len(trips):
+            il[ks] = keep
+            changed = True
+        if not il[ks]:
+            del il[ks]
+    return changed
+
+
 def update_ledger(root, save, db):
     """this save's season lines into the ledger as its month's newest (a month's lines are replaced by a later
     save's from the same month, and never by an earlier one), and its contracts (record_contracts); the ledger, for
@@ -2064,6 +2105,8 @@ def update_ledger(root, save, db):
     if recycled_keys(led, save):
         _write_ledger(led)
     if record_contracts(led, save, db):
+        _write_ledger(led)
+    if record_il(led, save):
         _write_ledger(led)
     stats = season_stats(save, db)
     played = [g["day"] for g in save["games"] if g["played"]]
@@ -2254,7 +2297,7 @@ def _write_ledger(led):
                        "positions": led.get("positions") or {}, "position_moves": led.get("position_moves") or [],
                        "seconds": led.get("seconds") or {}, "lines": led.get("lines") or {},
                        "moods": led.get("moods") or {}, "ids": led.get("ids") or {},
-                       "gone": led.get("gone") or {}, "edits": led.get("edits") or {},
+                       "gone": led.get("gone") or {}, "edits": led.get("edits") or {}, "il": led.get("il") or {},
                        "form": {d_: v for d_, v in (led.get("form") or {}).items()
                                 if int(d_) >= max(map(int, led.get("form") or {0: 0})) - 120}}, f)
         os.replace(led["path"] + ".part", led["path"])
@@ -3159,6 +3202,35 @@ def build(save, db):
 
     NEW = object()
 
+    trips = []  # (each trip to an injured list: the ledger's, and the ones in the save now)
+    for ks, tl in ((save.get("ledger") or {}).get("il") or {}).items():
+        trips += [dict(t_, player=int(ks)) for t_ in tl]
+    known_ = {(t_["player"], t_["placed"]) for t_ in trips}
+    kinds_ = {h["player"]: h.get("kind") for h in save.get("hurt", [])}
+    for k_, (i_, placed_, length_) in save.get("listed", {}).items():
+        if (k_, placed_) not in known_:
+            trips.append(dict(player=k_, club=i_, placed=placed_, length=length_, kind=kinds_.get(k_), seen=None,
+                              off=None))
+
+    def il_cause(k, club_i, d, up_):
+        """the teammate whose trip to (up_) or from the injured list the move on day d was for: (key, trip), or None.
+        A call-up: one of club club_i's who went on it from 3 days before to the day after (a hitter for a hitter
+        first, then the nearest day). A send-down: one seen on it up to that day and off it after, his time up
+        within a few days of it (League News sees the lists only when it's run: a return between runs is placed
+        then)"""
+        pit = db.save_code.get(k) in (0, 10)
+        if up_:
+            c_ = [t_ for t_ in trips if t_["club"] == club_i and t_["player"] != k and d - 3 <= t_["placed"] <= d + 1
+                  and t_.get("kind") != 49]
+        else:
+            c_ = [t_ for t_ in trips if t_["club"] == club_i and t_["player"] != k and t_.get("off") is not None
+                  and (t_.get("seen") or t_["placed"]) <= d <= t_["off"] and
+                  d - 5 <= t_["placed"] + t_["length"] <= d + 2]
+        if not c_:
+            return None
+        c_.sort(key=lambda t_: ((db.save_code.get(t_["player"]) in (0, 10)) != pit, abs(t_["placed"] - d)))
+        return c_[0]["player"], c_[0]
+
     def season_left(t, d):
         """the share of club t's schedule still to play after day d (1 before the season)"""
         mine = [g["day"] for g in save["games"] if t in (g["home"], g["away"])]
@@ -3327,7 +3399,16 @@ def build(save, db):
             sub = "Assigned"
             head = f"{last(k)} assigned to {db.city(to)}"
             body = f"{who(k)} was assigned to {db.named(to)}."
-        add(score, "Roster move", head, body, mv["day"], [to], [k], sub)
+        cause = None
+        if sub in ("Call-up", "Sent down") and org in db.franchises:
+            cause = il_cause(k, db.franchises.index(org), mv["day"], sub == "Call-up")
+            if cause:
+                q_, t_ = cause
+                body += il_link(P, dict(up=sub == "Call-up", who=who(q_), gap=mv["day"] - t_["placed"],
+                                        length=t_["length"], injury=db.injury(t_["kind"]) if t_.get("kind") else "",
+                                        pitcher=db.save_code.get(k) in (0, 10),
+                                        same=(db.save_code.get(q_) in (0, 10)) == (db.save_code.get(k) in (0, 10))))
+        add(score, "Roster move", head, body, mv["day"], [to], [k] + ([cause[0]] if cause else []), sub)
         stories[-1]["move"] = mv
         stories[-1]["from_"] = before if before is not NEW else None
 
@@ -4478,6 +4559,32 @@ def form_text(line, pitcher, past=False):
     how = "good" if ab >= 80 and (avg >= .285 or line.get("hr", 0) / ab >= .05) else \
         "poor" if ab >= 50 and avg < .220 else ""
     return t, how
+
+
+def il_link(P, f):
+    """the sentence tying a move to a teammate's trip to the injured list: f has up (a call-up: he went on it; else a
+    send-down: he came off it), who ("2B Mark Grudzielanek"), gap (days from his going on it to the call-up), length
+    (15/60), injury ("a pulled hamstring", or ""), pitcher (the one moved is a pitcher), same (a hitter for a hitter,
+    an arm for an arm)"""
+    w, n = f["who"], f.get("length")
+    if f["up"]:
+        g = f.get("gap", 0)
+        when = " the same day" if g == 0 else " a day earlier" if g == 1 else f" {g} days earlier" if g > 1 else ""
+        why = f" with {f['injury']}" if f.get("injury") else ""
+        il = f"the {n}-day injured list" if n else "the injured list"
+        opts = [f" He takes the roster spot of {w}, who went on {il}{when}{why}.",
+                f" The call came with {w} headed to {il}{why}.",
+                f" {w} went on {il}{when}{why}, opening the spot.",
+                f" It's {w}'s spot: he went on {il}{when}{why}."]
+        if f.get("same"):
+            opts += [f" With {w} on {il}{why}, the club needed {'an arm' if f.get('pitcher') else 'a bat'}.",
+                     f" He's there to fill in for {w}, who's on {il}{why}."]
+        return P("il", *opts)
+    return P("ia", f" The move makes room for {w}, back from the injured list.",
+             f" {w} came off the injured list, and someone had to go.",
+             f" It clears a roster spot for {w}, who's back from the injured list.",
+             f" With {w} back from the injured list, the club needed the spot.",
+             f" {w} is back from the injured list, and this is the spot he takes.")
 
 
 def prospect_up_story(P, f):

@@ -1,5 +1,5 @@
 """Every wording of League News' top-prospect call-up and veteran send-down stories (news05.prospect_up_story,
-veteran_down_story), each with a spread of players: ages and none, 5 to 21 seasons (8, 11 and 18 for "an"), a run
+veteran_down_story) and of the sentence tying a move to a teammate's injured-list trip (il_link), each with a spread of players: ages and none, 5 to 21 seasons (8, 11 and 18 for "an"), a run
 or none, hitters and pitchers playing well, badly, barely; last season or none; contracts of one year, more, or
 none; clubs whose names end in Sox. Every wording must be reached, and none may read wrong: a/an, "1 games",
 double spaces, stray punctuation, a missing number, a sentence without its full stop.
@@ -71,6 +71,14 @@ for _ in range(60):
                      years=years, earlier=earlier)
             h, b = N.prospect_up_story(make_P(rng), f)
             problems += check(h, b, f"prospect {f}")
+        for up, gap, length, injury, pit, same in itertools.product((True, False), (0, 1, 3), (15, 60, None),
+                                                                     ("a pulled hamstring", "an inflamed left elbow", ""),
+                                                                     (True, False), (True, False)):
+            line = N.il_link(make_P(rng), dict(up=up, who="2B Mark Grudzielanek", gap=gap, length=length,
+                                               injury=injury, pitcher=pit, same=same))
+            problems += check("Head", "Body" + line, f"injured-list link up={up} gap={gap} {length} {injury!r}")
+            if not line.startswith(" ") or not line.endswith("."):
+                problems.append(f"injured-list link reads wrong: {line!r}")
 missing = sorted(f"{t[0]}/{n} #{i}" for t, n in opts.items() for i in range(n) if (t[0], n, i) not in seen)
 for p in sorted(set(problems))[:40]:
     print("FAIL", p)
