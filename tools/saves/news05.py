@@ -332,8 +332,10 @@ class Database:
     def age(self, key, ref):
         """His age on the date ref (from the birth date, column 45: days from 1948-01-01), or None"""
         p = self.players.get(key)
-        try:  # (a player the dynasty made: his save record's birth date)
-            born = DAY0 + datetime.timedelta(days=int(p.get(45) or 0) if p else self.save_born.get(key, 0))
+        try:  # (the save record's birth date first: a dynasty's new player has a retired one's key, and his row)
+            days = self.save_born.get(key) if getattr(self, "save_born", None) and self.save_born.get(key) else \
+                (int(p.get(45) or 0) if p else 0)
+            born = DAY0 + datetime.timedelta(days=days)
         except (TypeError, ValueError):
             return None
         if born == DAY0:
@@ -551,7 +553,7 @@ def read_save(data):
     for i in range(min(struct.unpack_from("<I", x, end + 1872)[0], 32)):
         k, a, _, w, d1, _ = struct.unpack_from("<IIIIHH", x, end + 1876 + 20 * i)
         feed.append(dict(key=k, value=a, kind=(w >> 2) & 0x3F, word=w, day=d1))
-    names, hurt, contracts, (positions, born, codes, second, prospect, speed, fielding) = _players(x)
+    names, hurt, contracts, (positions, born, codes, second, prospect, speed, fielding, star) = _players(x)
     rosters = _rosters(x)
     ratings = _ratings(x)
     pitch_ratings = _pitch_ratings(x)
@@ -566,7 +568,7 @@ def read_save(data):
         user = struct.unpack_from("<I", x, marks[len(marks) - 3] + 8)[0]
     return dict(name=name, kind=kind, records=records, games=games, trades=trades, moves=moves, hurt=hurt, blocks=blocks,
                 names=names, rosters=rosters, placed=placed, listed=listed, feed=feed, user=user, history=history,
-                careers=careers, contracts=contracts, positions=positions, born=born, pos_codes=codes, sec_codes=second, prospects=prospect, speeds=speed, fielding=fielding, ratings=ratings, pitch_ratings=pitch_ratings, staff=staff, all_stars=all_stars)
+                careers=careers, contracts=contracts, positions=positions, born=born, pos_codes=codes, sec_codes=second, prospects=prospect, stars=star, speeds=speed, fielding=fielding, ratings=ratings, pitch_ratings=pitch_ratings, staff=staff, all_stars=all_stars)
 
 
 def _line(b):
@@ -1129,6 +1131,7 @@ def _players(x):
     else:
         raise NewsError("this save's player list isn't where it should be")
     names, hurt, contracts, positions, born, codes, second, prospect, speed = {}, [], {}, {}, {}, {}, {}, {}, {}
+    star = {}
     fielding = {}
     for i in range(3250):
         key, row, _ = struct.unpack_from("<III", x, start + 8 + 12 * i)
@@ -1145,6 +1148,9 @@ def _players(x):
             names[key] = " ".join(f"{first} {last}".split())
         f = L.xb_fields(r)
         prospect[key] = f.get("f17", 0)  # (the top-prospect flag, the database's column 43)
+        # (star power, 0-4: bits 404-406 of the turned record, the toolkit's 116; the save's own, which a dynasty's
+        # new players have where their reused key's database row has a retired player's)
+        star[key] = (int.from_bytes(r, "little") >> 404) & 7
         speed[key] = f.get("f0D", 0)  # (speed, 0-100 as the Edit Player screen has it; the database's column 23)
         # the Edit Player screen's Fielding / Running page, each 0-15 in the record: fielding f10, range f11, throwing
         # strength f0E, throwing accuracy f0F, durability f12, stealing aggressiveness f14, baserunning f15 (checked:
@@ -1169,7 +1175,7 @@ def _players(x):
         second[key] = (bits >> 345) & 15
         positions[key] = ("LHP" if left else "RHP") if code in (0, 10) else \
             {1: "C", 2: "1B", 3: "2B", 4: "3B", 5: "SS", 6: "LF", 7: "CF", 8: "RF", 9: "DH"}.get(code, "")
-    return names, hurt, contracts, (positions, born, codes, second, prospect, speed, fielding)
+    return names, hurt, contracts, (positions, born, codes, second, prospect, speed, fielding, star)
 
 
 def _rating_15(v):
@@ -1427,7 +1433,8 @@ def _staff(x):
     """{franchise index 0-29: dict(rotation [keys], long [keys])}: each big-league club's pitching staff as the game
     sets it, from the roster block's first and third byte rings (FORMAT_NOTES 3.1: roster-slot numbers into its 25):
     the five-man rotation (checked: 148 of 150 average four innings a start or more) and the long relievers (8.7 outs
-    an outing, few of them). The closer is in none of the rings."""
+    an outing, few of them). The closer is the last ring's one pitcher (the roles are SP, LR, MR, SU, CP: every club's
+    saves leader is its CP in a 2007 dynasty, 2.8 outs an outing; editor05's lineups())."""
     import dynasty05 as DY
     with DY._in_lib():
         import xb2gc as X
@@ -3152,6 +3159,11 @@ def build(save, db):
 
     NEW = object()
 
+    def season_left(t, d):
+        """the share of club t's schedule still to play after day d (1 before the season)"""
+        mine = [g["day"] for g in save["games"] if t in (g["home"], g["away"])]
+        return sum(1 for g_ in mine if g_ > d) / len(mine) if mine else 1
+
     def listed_years(ys):
         return ", ".join(map(str, ys[:-1])) + (" and " if len(ys) > 1 else "") + str(ys[-1])
 
@@ -3214,8 +3226,11 @@ def build(save, db):
                             if r["team"] < len(db.franchises) and r["year"] < yr_now})
         age_ = db.age(k, day(mv["day"]))
         prospect_ = bool((save.get("prospects") or {}).get(k, int((db.players.get(k) or {}).get(43) or 0)))
-        star_up = int((db.players.get(k) or {}).get(42) or 0) >= 3 and age_ is not None and age_ <= 25 and \
-            len(mlb_years) <= 2
+        star_ = (save.get("stars") or {}).get(k, int((db.players.get(k) or {}).get(42) or 0))
+        star_up = star_ >= 3 and age_ is not None and age_ <= 25 and len(mlb_years) <= 2
+        # (up already this season: an earlier call-up to a big-league club in the log)
+        up_before = any(m_["player"] == k and m_["team"] in rec and m_["day"] < mv["day"] and
+                        day(m_["day"]).year == day(mv["day"]).year for m_ in save["moves"])
         if signed:
             sub = "Signed"
             head = P("h", f"{db.club(org)} sign {last(k)}", f"{last(k)} signs with {db.club(org)}",
@@ -3255,7 +3270,8 @@ def build(save, db):
             frm = f" from {db.farm(before)}" if same_org and before != to else ""
             head, body = prospect_up_story(P, dict(
                 club=db.club(to), full=db.full(to), who=who(k), last=last(k), frm=frm,
-                what="top prospect" if prospect_ else "young star", age=age_, years=mlb_years))
+                what="top prospect" if prospect_ else "young star", age=age_, years=mlb_years,
+                earlier=up_before))
             score *= 1.6
         elif up:
             sub = "Call-up"
@@ -3279,7 +3295,7 @@ def build(save, db):
                 run=streak_from(mlb_years, yr_now), age=age_, now=now_, how=how_,
                 before=form_text(then_, then_pit, past=True)[0] if then_ is not None else "",
                 then=form_text(then_, then_pit)[0] if then_ is not None else "",
-                contract=(save.get("contracts") or {}).get(k), year=yr_now))
+                contract=(save.get("contracts") or {}).get(k), year=yr_now, left=season_left(org, mv["day"])))
             score *= 1.6
         elif same_org and before in rec:
             sub = "Sent down"
@@ -4468,7 +4484,7 @@ def prospect_up_story(P, f):
     """(head, body): f has club, full, who, last, frm (" from Omaha (AAA)" or ""), what ("top prospect"/"young
     star"), age (or None), years (his big-league seasons before this one)"""
     c, L, w, what = f["club"], f["last"], f["who"], f["what"]
-    first = not f["years"]
+    first = not f["years"] and not f.get("earlier")
     head = P("ph", f"{c} call up {what} {L}", f"{_cap(what)} {L} called up", f"{L}, the {_poss(c)} {what}, gets the call",
              f"{c} promote {what} {L}", f"{_cap(what)} {L} up with {c}", f"{c} bring up {what} {L}",
              f"{L} gets the call from the {c}", f"{c} turn to {what} {L}", f"{c} make room for {what} {L}",
@@ -4491,6 +4507,10 @@ def prospect_up_story(P, f):
                   " He's never played in the majors before.",
                   f" The {age}-year-old will make his big-league debut." if age else
                   " He'll make his big-league debut.")
+    elif not f["years"]:  # (up earlier this season, sent back down, and up again)
+        body += P("pe", " He's back after a stint with the club earlier this season.",
+                  " It's his second call this season.", " He was up earlier this season too" +
+                  (f", and he's {age}." if age else "."))
     else:
         ys = f["years"]
         when = ", ".join(map(str, ys[:-1])) + (" and " if len(ys) > 1 else "") + str(ys[-1])
@@ -4547,12 +4567,14 @@ def veteran_down_story(P, f):
     if con:
         pay, yrs = con
         through = f["year"] + yrs - 1
+        # (what's still to be paid: this season's share left, then the years after it)
+        owed = round((pay * (yrs - 1) + pay * f.get("left", 1)) / 100_000) * 100_000
         if yrs > 1:
-            body += P("vc", f" He's still owed {money(pay * yrs)}: {money(pay)} a year through {through}.",
-                      f" The {c} still owe him {money(pay * yrs)} through {through} ({money(pay)} a year).",
-                      f" His contract has {money(pay * yrs)} left on it, through {through}.",
-                      f" The {c} are paying him {money(pay)} a year through {through}, {money(pay * yrs)} in all.",
-                      f" That's {money(pay * yrs)} still owed to a player in the minors, through {through}.",
+            body += P("vc", f" He's still owed {money(owed)}: {money(pay)} a year through {through}.",
+                      f" The {c} still owe him about {money(owed)} through {through} ({money(pay)} a year).",
+                      f" His contract has about {money(owed)} left on it, through {through}.",
+                      f" The {c} are paying him {money(pay)} a year through {through}, about {money(owed)} still to come.",
+                      f" That's about {money(owed)} still owed to a player in the minors, through {through}.",
                       f" He's signed through {through} at {money(pay)} a year.")
         else:
             body += P("vc", f" His {money(pay)} contract runs out after this season.",

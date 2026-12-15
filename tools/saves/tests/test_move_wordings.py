@@ -61,14 +61,14 @@ for _ in range(60):
                      last="Carpenter" if pit else "Eckstein", farm="Omaha (AAA)", n=n, run=run, age=age, now=now,
                      how=how, before=N.form_text(then_line, pit, past=True)[0], then=N.form_text(then_line, pit)[0],
                      contract=rng.choice([None, (4_000_000, 1), (2_200_000, 3), (500_000, 2), (13_000_000, 5)]),
-                     year=2007)
+                     year=2007, left=rng.choice((1, .4, 0)))
             h, b = N.veteran_down_story(make_P(rng), f)
             problems += check(h, b, f"veteran {f}")
-        for what, age, years, frm in itertools.product(("top prospect", "young star"), (None, 20, 24, 26),
-                                                       ([], [2005], [2004, 2005], [2003, 2004, 2005]),
-                                                       ("", " from Omaha (AAA)")):
+        for what, age, years, frm, earlier in itertools.product(("top prospect", "young star"), (None, 20, 24, 26),
+                                                                ([], [2005], [2004, 2005], [2003, 2004, 2005]),
+                                                                ("", " from Omaha (AAA)"), (False, True)):
             f = dict(club=club, full=full, who="SS Mark Smallenberg", last="Smallenberg", frm=frm, what=what, age=age,
-                     years=years)
+                     years=years, earlier=earlier)
             h, b = N.prospect_up_story(make_P(rng), f)
             problems += check(h, b, f"prospect {f}")
 missing = sorted(f"{t[0]}/{n} #{i}" for t, n in opts.items() for i in range(n) if (t[0], n, i) not in seen)
