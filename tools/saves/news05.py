@@ -4566,25 +4566,31 @@ def il_link(P, f):
     send-down: he came off it), who ("2B Mark Grudzielanek"), gap (days from his going on it to the call-up), length
     (15/60), injury ("a pulled hamstring", or ""), pitcher (the one moved is a pitcher), same (a hitter for a hitter,
     an arm for an arm)"""
-    w, n = f["who"], f.get("length")
+    w, n, inj = f["who"], f.get("length"), f.get("injury") or ""
     if f["up"]:
         g = f.get("gap", 0)
-        when = " the same day" if g == 0 else " a day earlier" if g == 1 else f" {g} days earlier" if g > 1 else ""
-        why = f" with {f['injury']}" if f.get("injury") else ""
+        when = " the same day" if g == 0 else " a day earlier" if g == 1 else f" {_num(g)} days earlier" if g > 1 else ""
+        why = f" with {inj}" if inj else ""
         il = f"the {n}-day injured list" if n else "the injured list"
         opts = [f" He takes the roster spot of {w}, who went on {il}{when}{why}.",
                 f" The call came with {w} headed to {il}{why}.",
                 f" {w} went on {il}{when}{why}, opening the spot.",
-                f" It's {w}'s spot: he went on {il}{when}{why}."]
+                f" He fills the spot left by {w}, who went on {il}{when}{why}."]
         if f.get("same"):
-            opts += [f" With {w} on {il}{why}, the club needed {'an arm' if f.get('pitcher') else 'a bat'}.",
+            need = "an arm" if f.get("pitcher") else "a bat"
+            opts += [(f" With {w} out with {inj}, the club needed {need}." if inj else
+                      f" With {w} on {il}, the club needed {need}."),
                      f" He's there to fill in for {w}, who's on {il}{why}."]
         return P("il", *opts)
-    return P("ia", f" The move makes room for {w}, back from the injured list.",
-             f" {w} came off the injured list, and someone had to go.",
-             f" It clears a roster spot for {w}, who's back from the injured list.",
-             f" With {w} back from the injured list, the club needed the spot.",
-             f" {w} is back from the injured list, and this is the spot he takes.")
+    opts = [f" The move makes room for {w}, back from the injured list.",
+            f" {w} came off the injured list, and someone had to go.",
+            f" It clears a roster spot for {w}, who's back from the injured list.",
+            f" With {w} back from the injured list, the club needed the spot.",
+            f" {w} is back from the injured list, and the spot goes to him."]
+    if inj:
+        opts += [f" {w} is over {inj} and back on the roster.",
+                 f" It makes room for {w}, back from {inj}."]
+    return P("ia", *opts)
 
 
 def prospect_up_story(P, f):
