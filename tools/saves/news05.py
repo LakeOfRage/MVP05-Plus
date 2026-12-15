@@ -3402,6 +3402,8 @@ def build(save, db):
                 since = on_block_since(ci, k, today + 1)
                 if since is None or since < today - 10 or k not in save["rosters"].get(i, []):
                     continue
+                if db.importance(k) < 0.4 and not mine(t):  # (a fringe player on the block: no story, but yours)
+                    continue
                 pit = db.save_code.get(k) in (0, 10)
                 line, _ = form_text(stats["pit" if pit else "bat"].get(k), pit)
                 Pb = lambda tag, *opts, _k=k, _d=since: _pick(f"{_k}{_d}{tag}tb", *opts)
@@ -3770,8 +3772,10 @@ def build(save, db):
         now_t = max((t_ for t_ in tr_ if t_.get("off") is None), key=lambda t_: t_["placed"], default=None)
         same_ = [t_["placed"] for t_ in tr_ if t_.get("kind") == h["kind"] and t_.get("off") is not None
                  and (not now_t or t_["placed"] != now_t["placed"]) and yr_ and day(t_["placed"]).year >= yr_ - 1]
-        if big_club and (len(this_yr) >= 2 or same_):
-            body += il_history_line(P_hist(k), dict(n=len(this_yr), same=max(same_) if same_ else None, injury=kind,
+        on_list = k in save.get("listed", {})
+        if big_club and h["kind"] != 49 and ((len(this_yr) >= 2 if on_list else len(this_yr) >= 1) or same_):
+            body += il_history_line(P_hist(k), dict(n=len(this_yr), on_list=on_list,
+                                                    same=max(same_) if same_ else None, injury=kind,
                                                     last_year=bool(same_) and day(max(same_)).year < yr_))
         repl = None
         if big_club and imp > 0.35 and days >= 10 and not (postseason and db.org_of.get(t, t) not in in_playoffs):
@@ -4795,7 +4799,7 @@ def block_story(P, f):
     words after "He's been"), contract ((pay, years) or None), year, age"""
     c, L, w = f["club"], f["last"], f["who"]
     head = P("bh", f"{c} shopping {L}", f"{L} on the trading block", f"{c} put {L} on the block",
-             f"{L} available, {c} say", f"Trade talk: {c} listen on {L}", f"{c} open to dealing {L}")
+             f"{L} available in a trade", f"Trade talk: {c} listen on {L}", f"{c} open to dealing {L}")
     body = P("bb", f"The {f['full']} have put {w} on the trading block.",
              f"{w} is available: the {f['full']} put him on the trading block.",
              f"The {f['full']} are shopping {w}.", f"{w} is on the {_poss(f['full'])} trading block.",
@@ -4808,7 +4812,7 @@ def block_story(P, f):
         body += (P("bc", f" He's signed through {f['year'] + yrs - 1} at {money(pay)} a year.",
                    f" He's owed {money(pay)} a year through {f['year'] + yrs - 1}.") if yrs > 1 else
                  P("bc", f" His {money(pay)} contract is up after the season.",
-                   f" He's in the last year of a {money(pay)} deal."))
+                   f" He's in the last year of his deal, at {money(pay)}."))
     if f.get("age") and f["age"] >= 33:
         rental = con and con[1] == 1  # (only a deal that's up after the season makes him a rental)
         body += P("ba", f" He's {f['age']}.", *((f" At {f['age']}, he may be a rental for a contender.",) if rental else
@@ -4825,11 +4829,16 @@ def block_trade_line(P, f):
 
 
 def il_history_line(P, f):
-    """the injury story's sentence on his history: f has n (his trips to the list this season, this one counted),
-    same (the day of an earlier trip this season or last for the same injury, or None), injury ("a pulled
-    hamstring"). "" when there's nothing to say"""
+    """the injury story's sentence on his history: f has n (his trips to the list this season, this one counted if
+    he's on it), on_list (False: a day-to-day injury, not a trip to the list), same (the day of an earlier trip this
+    season or last for the same injury, or None), injury ("a pulled hamstring"). "" when there's nothing to say"""
     out = ""
-    if f.get("n", 0) >= 2:
+    if f.get("on_list") is False and f.get("n", 0) >= 1:
+        times = {1: "once", 2: "twice"}.get(f["n"], f"{_num(f['n'])} times")
+        out += P("id", f" He's already been on the injured list {times} this season.",
+                 f" It comes after {_num(f['n']) if f['n'] > 1 else 'a'} trip{'s' if f['n'] > 1 else ''} to the "
+                 f"injured list earlier this season.")
+    elif f.get("n", 0) >= 2:
         nth = {2: "second", 3: "third", 4: "fourth", 5: "fifth"}.get(f["n"], _ord(f["n"]))
         out += P("ih", f" It's his {nth} trip to the injured list this season.",
                  f" It's the {nth} time this season he's gone on the injured list.",

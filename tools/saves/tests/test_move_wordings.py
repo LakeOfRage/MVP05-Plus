@@ -29,7 +29,7 @@ def make_P(rng):
 BAD = [(r"  ", "double space"), (r" [.,;:](?!\d)", "space before punctuation"), (r"[.,;:][.,;:]", "doubled punctuation"),
        (r"\ba (8|11|18)\b|\ba 8|\ba 18\.|\ba 11\.", "a before an 8/11/18"), (r"\ban (?!8|11\b|18\b|[aeiouAEIOU])", "an before a consonant"),
        (r"(?<![\d.])1 (games|innings|saves|seasons|years)\b", "1 with a plural"), (r"None|\{|\}|\(\)", "a missing value"),
-       (r"Sox's|s's\b", "a club's possessive"), (r"\bthe The\b|\bThe the\b", "the the"), (r"\$0|\$K", "no money")]
+       (r"Sox's|s's\b", "a club's possessive"), (r"\bthe The\b|\bThe the\b", "the the"), (r"\$0|\$K", "no money"), (r"\ba \$(8|11|18)\b", "a before an $8/11/18")]
 
 
 def check(head, body, what):
@@ -98,9 +98,9 @@ for _ in range(60):
             problems += check(h, b, f"block {f}")
         problems += check("Head", "Body" + N.block_trade_line(make_P(rng), dict(club=club, last="Brassard",
                                                                                   since=21700)), "block trade")
-        for n, same, injury, ly in itertools.product((1, 2, 3, 6), (None, 21700), ("a pulled hamstring", ""),
-                                                     (True, False)):
-            line = N.il_history_line(make_P(rng), dict(n=n, same=same, injury=injury, last_year=ly))
+        for n, same, injury, ly, on in itertools.product((1, 2, 3, 6), (None, 21700), ("a pulled hamstring", ""),
+                                                         (True, False), (True, False)):
+            line = N.il_history_line(make_P(rng), dict(n=n, same=same, injury=injury, last_year=ly, on_list=on))
             if line:
                 problems += check("Head", "Body." + line, f"injury history n={n} same={same}")
             if line and (not line.startswith(" ") or not line.endswith(".")):
