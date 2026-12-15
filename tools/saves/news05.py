@@ -3179,35 +3179,6 @@ def build(save, db):
     # (this season's numbers, for what the moves' stories say of a player: the same season_stats as below)
     stats = season_stats(save, db)
 
-    def form_text(line, pitcher, past=False):
-        """(what he did, as words after "He was" / "after": "hitting .215 with 3 HR and 14 RBI in 52 games",
-        "7-1 with a 1.98 ERA in 63.2 innings"; past: "hitting" / "going"), and how it went ("good", "poor", ""), or
-        ("", "")"""
-        if not line:
-            return "", ""
-        if pitcher:
-            outs = line.get("outs", 0)
-            if not outs:
-                return "", ""
-            era = 27 * line.get("er", 0) / outs
-            ip_ = f"{outs // 3}.{outs % 3}".replace(".0", "")
-            sv = f" and {line['sv']} saves" if line.get("sv") else ""
-            if line.get("w") or line.get("l"):
-                t = f"{'going ' if past else ''}{line.get('w', 0)}-{line.get('l', 0)} with a {era:.2f} ERA in {ip_} innings{sv}"
-            else:
-                t = f"{'posting ' if past else 'carrying '}a {era:.2f} ERA in {ip_} innings{sv}"
-            how = "good" if era < 3.5 and outs >= 60 else "poor" if era > 5.5 and outs >= 30 else ""
-            return t, how
-        ab = line.get("ab", 0)
-        if not ab:
-            return "", ""
-        avg = line.get("h", 0) / ab
-        t = (f"hitting {rate3(avg)} with {line.get('hr', 0)} HR and {line.get('rbi', 0)} RBI in "
-             f"{line.get('g', 0)} games")
-        how = "good" if ab >= 80 and (avg >= .285 or line.get("hr", 0) / ab >= .05) else \
-            "poor" if ab >= 50 and avg < .220 else ""
-        return t, how
-
     def last_season_line(k, yr):
         """his big-league line the season before yr (summed over his clubs), or None"""
         rows = [r for r in save.get("history", {}).get(k, []) if r["year"] == yr - 1 and r["team"] < len(db.franchises)]
@@ -3282,19 +3253,9 @@ def build(save, db):
             # (a top prospect, or a young player the game makes a star, getting the call: that's the headline)
             sub = "Call-up"
             frm = f" from {db.farm(before)}" if same_org and before != to else ""
-            what = "top prospect" if prospect_ else "young star"
-            head = P("ph", f"{db.club(to)} call up {what} {last(k)}", f"{what[0].upper() + what[1:]} {last(k)} called up",
-                     f"{last(k)}, the {db.club(to)}' {what}, gets the call",
-                     *((f"{last(k)} headed to the majors for the first time",
-                        f"{db.club(to)} bring up {what} {last(k)} for his debut") if not mlb_years else ()))
-            body = P("pb", f"The {db.full(to)} called up {what} {who(k)}{frm}.",
-                     f"{who(k)}, one of the {db.full(to)}' best young players, got the call{frm}.",
-                     f"The wait is over for {who(k)}: the {db.full(to)} brought him up{frm}.")
-            body += (f" He's {age_}," if age_ else " It's") + (
-                " and it's his first time in the majors." if not mlb_years else
-                f" and he's back after {'a taste' if len(mlb_years) == 1 else 'stints'} of the majors in "
-                f"{listed_years(mlb_years)}.")
-            body = body.replace(" It's and it's", " It's")
+            head, body = prospect_up_story(P, dict(
+                club=db.club(to), full=db.full(to), who=who(k), last=last(k), frm=frm,
+                what="top prospect" if prospect_ else "young star", age=age_, years=mlb_years))
             score *= 1.6
         elif up:
             sub = "Call-up"
@@ -3310,44 +3271,15 @@ def build(save, db):
         elif same_org and before in rec and len(mlb_years) >= 5:
             # (a long-time big leaguer sent to the minors: that's the headline)
             sub = "Sent down"
-            n_ = len(mlb_years)
-            head = P("vh", f"Veteran {last(k)} sent to the minors", f"{db.club(org)} send down veteran {last(k)}",
-                     f"{last(k)}, a {n_}-year big leaguer, sent down", f"{db.club(org)} option {last(k)} after "
-                     f"{n_} seasons in the majors", f"{last(k)} back in the minors after {n_} big-league seasons")
-            body = P("vb", f"The {db.full(org)} sent {who(k)} down to {db.farm(to)}.",
-                     f"{who(k)} is headed to {db.farm(to)}: the {db.full(org)} sent him down.",
-                     f"The {db.full(org)} optioned {who(k)} to {db.farm(to)}.")
-            run_ = streak_from(mlb_years, yr_now)
-            body += (f" He's played {n_} seasons in the majors" + (f", every one since {run_}" if run_ else "") +
-                     (f", and he's {age_}" if age_ else "") + ".")
-            # (how he's been playing: this season, and last season's for comparison)
             pit_ = k in stats["pit"] and k not in stats["bat"] or (db.save_code.get(k) in (0, 10))
             now_, how_ = form_text(stats["pit" if pit_ else "bat"].get(k), pit_)
             then_, then_pit = last_season_line(k, yr_now)
-            before_ = form_text(then_, then_pit, past=True)[0] if then_ is not None else ""
-            if now_:
-                body += f" He was {now_} this season" + (f", after {before_} last season." if before_ else ".")
-                if how_ == "good":
-                    body += P("vg", " It's a surprise, given how he's played.",
-                              " It's an odd move for a player putting up numbers like that.",
-                              " The numbers don't explain it.")
-                elif how_ == "poor":
-                    body += P("vp", " The struggles caught up with him.", " The numbers made the move.",
-                              " A rough season got him sent down.")
-            elif then_ is not None and form_text(then_, then_pit)[0]:
-                body += f" Last season he was {form_text(then_, then_pit)[0]}."
-            # (and what his contract still has on it: a club sending down a player it's paying is news)
-            c_ = (save.get("contracts") or {}).get(k)
-            if c_:
-                pay_, yrs_ = c_
-                if yrs_ > 1:
-                    body += P("vc", f" He's still owed {money(pay_ * yrs_)}: {money(pay_)} a year through "
-                                    f"{yr_now + yrs_ - 1}.",
-                              f" The {db.club(org)} still owe him {money(pay_ * yrs_)} through {yr_now + yrs_ - 1} "
-                              f"({money(pay_)} a year).")
-                else:
-                    body += P("vc", f" His {money(pay_)} contract runs out after this season.",
-                              f" He's in the last year of his deal, at {money(pay_)}.")
+            head, body = veteran_down_story(P, dict(
+                club=db.club(org), full=db.full(org), who=who(k), last=last(k), farm=db.farm(to), n=len(mlb_years),
+                run=streak_from(mlb_years, yr_now), age=age_, now=now_, how=how_,
+                before=form_text(then_, then_pit, past=True)[0] if then_ is not None else "",
+                then=form_text(then_, then_pit)[0] if then_ is not None else "",
+                contract=(save.get("contracts") or {}).get(k), year=yr_now))
             score *= 1.6
         elif same_org and before in rec:
             sub = "Sent down"
@@ -4488,6 +4420,146 @@ def _spread(stories, most=12, per_team=2, recent=0, per_kind=3):
 # ---- the games, written up ------------------------------------------------------------------------------------
 NUMBERS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
 ORDINAL = {10: "10th", 11: "11th", 12: "12th", 13: "13th"}
+
+
+# ---- the stories for a top prospect called up and a veteran sent down (build's roster moves): here, so every
+# wording can be tried (tests/test_move_wordings.py) -----------------------------------------------------------------
+def _cap(t):
+    return t[:1].upper() + t[1:]
+
+
+def _poss(club):
+    """ "Royals'", "Red Sox'" (a club's name is plural)"""
+    return club + "'"
+
+
+def form_text(line, pitcher, past=False):
+    """(what he did, as words after "He was" / "after": "hitting .215 with 3 HR and 14 RBI in 52 games",
+    "7-1 with a 1.98 ERA in 63.2 innings"; past: "hitting" / "going"), and how it went ("good", "poor", ""), or
+    ("", "")"""
+    if not line:
+        return "", ""
+    if pitcher:
+        outs = line.get("outs", 0)
+        if not outs:
+            return "", ""
+        era = 27 * line.get("er", 0) / outs
+        ip_ = f"{outs // 3}.{outs % 3}".replace(".0", "")
+        inn = "inning" if ip_ == "1" else "innings"
+        sv = f" and {line['sv']} save{'s' if line['sv'] != 1 else ''}" if line.get("sv") else ""
+        if line.get("w") or line.get("l"):
+            t = f"{'going ' if past else ''}{line.get('w', 0)}-{line.get('l', 0)} with {_an(f"{era:.2f}")} {era:.2f} ERA in {ip_} {inn}{sv}"
+        else:
+            t = f"{'posting ' if past else 'carrying '}{_an(f"{era:.2f}")} {era:.2f} ERA in {ip_} {inn}{sv}"
+        how = "good" if era < 3.5 and outs >= 60 else "poor" if era > 5.5 and outs >= 30 else ""
+        return t, how
+    ab = line.get("ab", 0)
+    if not ab:
+        return "", ""
+    avg = line.get("h", 0) / ab
+    t = (f"hitting {rate3(avg)} with {line.get('hr', 0)} HR and {line.get('rbi', 0)} RBI in "
+         f"{line.get('g', 0)} game{'s' if line.get('g', 0) != 1 else ''}")
+    how = "good" if ab >= 80 and (avg >= .285 or line.get("hr", 0) / ab >= .05) else \
+        "poor" if ab >= 50 and avg < .220 else ""
+    return t, how
+
+
+def prospect_up_story(P, f):
+    """(head, body): f has club, full, who, last, frm (" from Omaha (AAA)" or ""), what ("top prospect"/"young
+    star"), age (or None), years (his big-league seasons before this one)"""
+    c, L, w, what = f["club"], f["last"], f["who"], f["what"]
+    first = not f["years"]
+    head = P("ph", f"{c} call up {what} {L}", f"{_cap(what)} {L} called up", f"{L}, the {_poss(c)} {what}, gets the call",
+             f"{c} promote {what} {L}", f"{_cap(what)} {L} up with {c}", f"{c} bring up {what} {L}",
+             f"{L} gets the call from the {c}", f"{c} turn to {what} {L}", f"{c} make room for {what} {L}",
+             *((f"{L} headed to the majors for the first time", f"{c} bring up {what} {L} for his debut",
+                f"{L} gets his first big-league call", f"Big-league debut ahead for {L}") if first else
+               (f"{L} back in the majors", f"{c} recall {what} {L}")))
+    body = P("pb", f"The {f['full']} called up {what} {w}{f['frm']}.",
+             f"{w}, one of the {_poss(f['full'])} best young players, got the call{f['frm']}.",
+             f"The wait is over for {w}: the {f['full']} brought him up{f['frm']}.",
+             f"The {f['full']} promoted {what} {w}{f['frm']}.",
+             f"{w} is up with the {f['full']}{f['frm']}, and he's the {what} the club has been waiting on.",
+             f"The {f['full']} decided {w} was ready, calling him up{f['frm']}.",
+             f"{w}, the {_poss(f['full'])} {what}, is in the big leagues{f['frm']}.")
+    age = f["age"]
+    if first:
+        body += P("pa", f" He's {age}, and it's his first time in the majors." if age else
+                  " It's his first time in the majors.",
+                  f" It's the first big-league call of his career{f', at {age}' if age else ''}.",
+                  f" At {age}, he's never played in the majors before." if age else
+                  " He's never played in the majors before.",
+                  f" The {age}-year-old will make his big-league debut." if age else
+                  " He'll make his big-league debut.")
+    else:
+        ys = f["years"]
+        when = ", ".join(map(str, ys[:-1])) + (" and " if len(ys) > 1 else "") + str(ys[-1])
+        taste = "a taste of the majors" if len(ys) == 1 else "time in the majors"
+        body += P("pr", (f" He's {age}, and he's had {taste} before, in {when}." if age else
+                         f" He's had {taste} before, in {when}."),
+                  f" It isn't his first trip: he was in the majors in {when}.",
+                  f" He's been here before, in {when}" + (f", and he's still only {age}." if age and age <= 24 else "."))
+    return head, body
+
+
+def veteran_down_story(P, f):
+    """(head, body): f has club, full, who, last, farm, n (his big-league seasons), run (the first of an unbroken
+    run of them up to last season, or None), age, now (how he's played this season, words after "He was"), how
+    ("good"/"poor"/""), before (last season's, words after "after"), then (last season's, words after "he was",
+    if he hasn't played this season), contract ((pay, years) or None), year"""
+    c, L, w, n, farm = f["club"], f["last"], f["who"], f["n"], f["farm"]
+    head = P("vh", f"Veteran {L} sent to the minors", f"{c} send down veteran {L}",
+             f"{L}, {_an(n)} {n}-year big leaguer, sent down", f"{c} option {L} after {n} seasons in the majors",
+             f"{L} back in the minors after {n} big-league seasons", f"{c} demote veteran {L}",
+             f"Veteran {L} optioned by {c}", f"{L} sent down after {n} years in the majors",
+             f"{c} send {L}, {_an(n)} {n}-year veteran, to the minors", f"Surprise move: {c} demote {L}"
+             if f["how"] == "good" else f"{c} move veteran {L} off the roster")
+    body = P("vb", f"The {f['full']} sent {w} down to {farm}.", f"{w} is headed to {farm}: the {f['full']} sent him down.",
+             f"The {f['full']} optioned {w} to {farm}.", f"The {f['full']} demoted {w} to {farm}.",
+             f"{w} is going to the minors: the {f['full']} sent him to {farm}.",
+             f"The {f['full']} took {w} off the big-league roster and sent him to {farm}.",
+             f"{w} was sent down to {farm} by the {f['full']}.")
+    age, run = f["age"], f["run"]
+    body += P("vn", f" He's played {n} seasons in the majors" + (f", every one since {run}" if run else "") +
+              (f", and he's {age}." if age else "."),
+              (f" The {age}-year-old has {n} big-league seasons behind him" if age else
+               f" He has {n} big-league seasons behind him") + (f", all of them in a row since {run}." if run else "."),
+              f" It's a rare trip to the minors for a player with {n} seasons in the majors" +
+              (f" (every year since {run})" if run else "") + (f" at age {age}." if age else "."))
+    now, before = f["now"], f["before"]
+    if now:
+        body += P("vf", f" He was {now} this season" + (f", after {before} last season." if before else "."),
+                  f" This season he was {now}" + (f", after {before} a year ago." if before else "."),
+                  f" He'd been {now} this season" + (f"; last season he was {f['then']}." if f.get("then") else "."))
+        if f["how"] == "good":
+            body += P("vg", " It's a surprise, given how he's played.",
+                      " It's an odd move for a player putting up numbers like that.", " The numbers don't explain it.",
+                      " Those aren't the numbers of a player headed down.", " On the numbers alone, he didn't earn it.",
+                      " It's hard to see the move in his numbers.", " His numbers say he belongs in the majors.")
+        elif f["how"] == "poor":
+            body += P("vp", " The struggles caught up with him.", " The numbers made the move.",
+                      " A rough season got him sent down.", " The club had seen enough.",
+                      " He hadn't been getting it done.", " It's been a hard season for him.",
+                      " The slump cost him his roster spot.")
+    elif f.get("then"):
+        body += P("vt", f" Last season he was {f['then']}.", f" A year ago he was {f['then']}.")
+    con = f["contract"]
+    if con:
+        pay, yrs = con
+        through = f["year"] + yrs - 1
+        if yrs > 1:
+            body += P("vc", f" He's still owed {money(pay * yrs)}: {money(pay)} a year through {through}.",
+                      f" The {c} still owe him {money(pay * yrs)} through {through} ({money(pay)} a year).",
+                      f" His contract has {money(pay * yrs)} left on it, through {through}.",
+                      f" The {c} are paying him {money(pay)} a year through {through}, {money(pay * yrs)} in all.",
+                      f" That's {money(pay * yrs)} still owed to a player in the minors, through {through}.",
+                      f" He's signed through {through} at {money(pay)} a year.")
+        else:
+            body += P("vc", f" His {money(pay)} contract runs out after this season.",
+                      f" He's in the last year of his deal, at {money(pay)}.",
+                      f" His {money(pay)} deal is up after the season.",
+                      f" It's the last year of his contract, worth {money(pay)}.")
+    return head, body
 
 
 def _pick(seed, *opts):
