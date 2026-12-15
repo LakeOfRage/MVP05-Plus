@@ -3176,6 +3176,48 @@ def build(save, db):
             return db.team_at(max(older, key=lambda r: r["year"])["team"])
         return NEW if now or not db.team_of.get(k) else None  # new to the league: signed (a free agent, a draftee)
 
+    # (this season's numbers, for what the moves' stories say of a player: the same season_stats as below)
+    stats = season_stats(save, db)
+
+    def form_text(line, pitcher, past=False):
+        """(what he did, as words after "He was" / "after": "hitting .215 with 3 HR and 14 RBI in 52 games",
+        "7-1 with a 1.98 ERA in 63.2 innings"; past: "hitting" / "going"), and how it went ("good", "poor", ""), or
+        ("", "")"""
+        if not line:
+            return "", ""
+        if pitcher:
+            outs = line.get("outs", 0)
+            if not outs:
+                return "", ""
+            era = 27 * line.get("er", 0) / outs
+            ip_ = f"{outs // 3}.{outs % 3}".replace(".0", "")
+            sv = f" and {line['sv']} saves" if line.get("sv") else ""
+            if line.get("w") or line.get("l"):
+                t = f"{'going ' if past else ''}{line.get('w', 0)}-{line.get('l', 0)} with a {era:.2f} ERA in {ip_} innings{sv}"
+            else:
+                t = f"{'posting ' if past else 'carrying '}a {era:.2f} ERA in {ip_} innings{sv}"
+            how = "good" if era < 3.5 and outs >= 60 else "poor" if era > 5.5 and outs >= 30 else ""
+            return t, how
+        ab = line.get("ab", 0)
+        if not ab:
+            return "", ""
+        avg = line.get("h", 0) / ab
+        t = (f"hitting {rate3(avg)} with {line.get('hr', 0)} HR and {line.get('rbi', 0)} RBI in "
+             f"{line.get('g', 0)} games")
+        how = "good" if ab >= 80 and (avg >= .285 or line.get("hr", 0) / ab >= .05) else \
+            "poor" if ab >= 50 and avg < .220 else ""
+        return t, how
+
+    def last_season_line(k, yr):
+        """his big-league line the season before yr (summed over his clubs), or None"""
+        rows = [r for r in save.get("history", {}).get(k, []) if r["year"] == yr - 1 and r["team"] < len(db.franchises)]
+        if not rows:
+            return None, None
+        tot = collections.Counter()
+        for r in rows:
+            tot.update(r["stats"])
+        return tot, not rows[0].get("batter", True)
+
     seen_on = {}  # where a player was before each move, by date
     for mv in sorted(save["moves"], key=lambda m: m["day"]):
         k, to = mv["player"], mv["team"]
@@ -3278,6 +3320,34 @@ def build(save, db):
             run_ = streak_from(mlb_years, yr_now)
             body += (f" He's played {n_} seasons in the majors" + (f", every one since {run_}" if run_ else "") +
                      (f", and he's {age_}" if age_ else "") + ".")
+            # (how he's been playing: this season, and last season's for comparison)
+            pit_ = k in stats["pit"] and k not in stats["bat"] or (db.save_code.get(k) in (0, 10))
+            now_, how_ = form_text(stats["pit" if pit_ else "bat"].get(k), pit_)
+            then_, then_pit = last_season_line(k, yr_now)
+            before_ = form_text(then_, then_pit, past=True)[0] if then_ is not None else ""
+            if now_:
+                body += f" He was {now_} this season" + (f", after {before_} last season." if before_ else ".")
+                if how_ == "good":
+                    body += P("vg", " It's a surprise, given how he's played.",
+                              " It's an odd move for a player putting up numbers like that.",
+                              " The numbers don't explain it.")
+                elif how_ == "poor":
+                    body += P("vp", " The struggles caught up with him.", " The numbers made the move.",
+                              " A rough season got him sent down.")
+            elif then_ is not None and form_text(then_, then_pit)[0]:
+                body += f" Last season he was {form_text(then_, then_pit)[0]}."
+            # (and what his contract still has on it: a club sending down a player it's paying is news)
+            c_ = (save.get("contracts") or {}).get(k)
+            if c_:
+                pay_, yrs_ = c_
+                if yrs_ > 1:
+                    body += P("vc", f" He's still owed {money(pay_ * yrs_)}: {money(pay_)} a year through "
+                                    f"{yr_now + yrs_ - 1}.",
+                              f" The {db.club(org)} still owe him {money(pay_ * yrs_)} through {yr_now + yrs_ - 1} "
+                              f"({money(pay_)} a year).")
+                else:
+                    body += P("vc", f" His {money(pay_)} contract runs out after this season.",
+                              f" He's in the last year of his deal, at {money(pay_)}.")
             score *= 1.6
         elif same_org and before in rec:
             sub = "Sent down"
@@ -3313,7 +3383,6 @@ def build(save, db):
         stories[-1]["move"] = mv
         stories[-1]["from_"] = before if before is not NEW else None
 
-    stats = season_stats(save, db)
     hurt_keys = {h["player"] for h in save["hurt"]}
     POS_AT = {"C": "catcher", "1B": "first base", "2B": "second base", "3B": "third base", "SS": "shortstop",
               "OF": "the outfield", "DH": "designated hitter"}

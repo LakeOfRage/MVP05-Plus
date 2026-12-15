@@ -4,7 +4,7 @@
 - **Deadline grades:** every club that made a deal now gets a letter grade, judged by its biggest deal. Winners (B+ and up) and losers (C and down) get a write-up, and the clubs that came out about even get a line each.
 - **Trade grades:** clearer wording when the two players in a deal are about equally good.
 - **Players of the Month:** now its own story: each league's player and pitcher of the month with their month in full and their season so far, the runners-up, and the month's best and worst clubs. Fixed: in a short season whose schedule skips a month, the month after the gap was counted from the start of the season. Hitters are now ranked by runs created, so a big month beats a hot handful of at-bats (Players of the Week too).
-- **Call-ups and send-downs:** a top prospect or young star getting the call now gets his own headline, with his age and whether it's his first time in the majors. So does a veteran of five or more big-league seasons being sent down, with how long he's been in the majors.
+- **Call-ups and send-downs:** a top prospect or young star getting the call now gets his own headline, with his age and whether it's his first time in the majors. So does a veteran of five or more big-league seasons being sent down: how long he's been in the majors, how he was playing this season and last, whether the move is a surprise, and what's left on his contract.
 
 ## Launcher
 - **Dynasty/Roster Save Editor:** the Dynasty Save Editor now opens roster saves too, and is renamed to match. Pick a roster save and the Pitching, Ratings, Player Info, Details, Contract, Lineups, Trade and Transactions tabs work on it, along with exporting and importing ratings. The dynasty-only tabs are hidden.
