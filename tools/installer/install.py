@@ -5494,13 +5494,13 @@ def save_editor_tool(frm, root, tk, ttk):
     # (a free agent signed into the roster slot of a player the club lets go, a hitter for a hitter and a pitcher for
     # a pitcher; in a dynasty with a contract, and into the game's log of moves, so League News has the signing)
     ff = ttk.Frame(book, padding=10)
-    book.add(ff, text="Roster Moves")
+    book.add(ff, text="Transactions")  # (the game's own names: its Transactions menu)
     ff.columnconfigure(1, weight=1)
     fq = tk.StringVar()
     fmode = tk.StringVar(value="sign")
     fmodes = ttk.Frame(ff)
     fmodes.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
-    for v_, t_ in (("sign", "Sign a free agent"), ("up", "Call up from the farm")):
+    for v_, t_ in (("sign", "Sign Free Agents"), ("up", "Call Ups/Send Downs")):
         ttk.Radiobutton(fmodes, text=t_, value=v_, variable=fmode, command=lambda: ffill()).pack(side="left",
                                                                                               padx=(0, 14))
     fline = ttk.Frame(ff)
@@ -5561,6 +5561,7 @@ def save_editor_tool(frm, root, tk, ttk):
         fwith.configure(text="Club" if up else "Signs with")
         flets.configure(text="Sends down" if up else "Lets go")
         fgo.configure(text="Call up" if up else "Sign")
+        say("")
         names = xclubs()
         fclub_box.configure(values=names)
         if fclub.get() not in names and names:

@@ -3152,6 +3152,18 @@ def build(save, db):
 
     NEW = object()
 
+    def listed_years(ys):
+        return ", ".join(map(str, ys[:-1])) + (" and " if len(ys) > 1 else "") + str(ys[-1])
+
+    def streak_from(ys, now):
+        """the first of his big-league seasons running unbroken up to last season, if it's five or more"""
+        if not ys or ys[-1] != now - 1:
+            return None
+        y = ys[-1]
+        while y - 1 in ys:
+            y -= 1
+        return y if now - y >= 5 else None
+
     def hist_team(k, d, to):
         """where k was before a move to `to` on day d, from his season rows (better than the 2005 rosters years on):
         this season's club, unless that's `to` already (the move made the row), else last season's"""
@@ -3182,6 +3194,15 @@ def build(save, db):
             k in sd["players"] for t_ in save["trades"] for sd in t_["sides"] if abs(t_["day"] - mv["day"]) <= 1)
         sm = f"{k}{mv['day']}mv"
         P = lambda tag, *o: _pick(sm + tag, *o)
+        # (his big-league seasons before this one, his age, and whether he's a top prospect or a young star: for the
+        # call-ups and send-downs worth more than a line)
+        yr_now = day(mv["day"]).year + (0 if day(mv["day"]).month >= 4 else -1)
+        mlb_years = sorted({r["year"] for r in save.get("history", {}).get(k, [])
+                            if r["team"] < len(db.franchises) and r["year"] < yr_now})
+        age_ = db.age(k, day(mv["day"]))
+        prospect_ = bool((save.get("prospects") or {}).get(k, int((db.players.get(k) or {}).get(43) or 0)))
+        star_up = int((db.players.get(k) or {}).get(42) or 0) >= 3 and age_ is not None and age_ <= 25 and \
+            len(mlb_years) <= 2
         if signed:
             sub = "Signed"
             head = P("h", f"{db.club(org)} sign {last(k)}", f"{last(k)} signs with {db.club(org)}",
@@ -3215,6 +3236,24 @@ def build(save, db):
             sub = "Assigned"
             head = f"{last(k)} stays with {db.city(to)}"
             body = f"{who(k)} was assigned to the {db.full(to)}."
+        elif up and (prospect_ or star_up):
+            # (a top prospect, or a young player the game makes a star, getting the call: that's the headline)
+            sub = "Call-up"
+            frm = f" from {db.farm(before)}" if same_org and before != to else ""
+            what = "top prospect" if prospect_ else "young star"
+            head = P("ph", f"{db.club(to)} call up {what} {last(k)}", f"{what[0].upper() + what[1:]} {last(k)} called up",
+                     f"{last(k)}, the {db.club(to)}' {what}, gets the call",
+                     *((f"{last(k)} headed to the majors for the first time",
+                        f"{db.club(to)} bring up {what} {last(k)} for his debut") if not mlb_years else ()))
+            body = P("pb", f"The {db.full(to)} called up {what} {who(k)}{frm}.",
+                     f"{who(k)}, one of the {db.full(to)}' best young players, got the call{frm}.",
+                     f"The wait is over for {who(k)}: the {db.full(to)} brought him up{frm}.")
+            body += (f" He's {age_}," if age_ else " It's") + (
+                " and it's his first time in the majors." if not mlb_years else
+                f" and he's back after {'a taste' if len(mlb_years) == 1 else 'stints'} of the majors in "
+                f"{listed_years(mlb_years)}.")
+            body = body.replace(" It's and it's", " It's")
+            score *= 1.6
         elif up:
             sub = "Call-up"
             head = P("h", f"{db.club(to)} call up {last(k)}", f"{last(k)} called up by {db.club(to)}",
@@ -3226,6 +3265,20 @@ def build(save, db):
                      f"The {db.full(to)} brought up {who(k)}{frm}.",
                      f"{who(k)} got the call to the {db.full(to)}{frm}.",
                      f"The {db.full(to)} promoted {who(k)}{frm}.", f"{who(k)} is up with the {db.full(to)}{frm}.")
+        elif same_org and before in rec and len(mlb_years) >= 5:
+            # (a long-time big leaguer sent to the minors: that's the headline)
+            sub = "Sent down"
+            n_ = len(mlb_years)
+            head = P("vh", f"Veteran {last(k)} sent to the minors", f"{db.club(org)} send down veteran {last(k)}",
+                     f"{last(k)}, a {n_}-year big leaguer, sent down", f"{db.club(org)} option {last(k)} after "
+                     f"{n_} seasons in the majors", f"{last(k)} back in the minors after {n_} big-league seasons")
+            body = P("vb", f"The {db.full(org)} sent {who(k)} down to {db.farm(to)}.",
+                     f"{who(k)} is headed to {db.farm(to)}: the {db.full(org)} sent him down.",
+                     f"The {db.full(org)} optioned {who(k)} to {db.farm(to)}.")
+            run_ = streak_from(mlb_years, yr_now)
+            body += (f" He's played {n_} seasons in the majors" + (f", every one since {run_}" if run_ else "") +
+                     (f", and he's {age_}" if age_ else "") + ".")
+            score *= 1.6
         elif same_org and before in rec:
             sub = "Sent down"
             head = P("h", f"{db.club(org)} send {last(k)} down", f"{last(k)} optioned to {db.city(to)}",
