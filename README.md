@@ -2,6 +2,8 @@
 
 MVP Baseball 2005 on Windows, and on SteamOS (Linux) through Proton, built on [Mad Dog's](#credits) PC port of the Original Xbox game. spy_jam's MVP05-Plus keeps Xbox controller support and adds GameCube and PlayStation controller support with full control layouts and button labels. Includes a launcher for easy installation, save imports/exports, season schedules and a schedule creator, tools, save backups, display settings and updates, plus mods, custom soundtracks, game tweaks and League News.
 
+> **Downloading to play?** Get the zip from [Releases](https://github.com/spy-jam/mvp05-plus/releases). GitHub's green *Code → Download ZIP* button gives you the source code, which has no Launcher and needs Visual Studio to build.
+
 > **You need your own copy of the Xbox game.** No game files or game art are included. The Launcher builds what's needed from your own discs.
 
 ## Features

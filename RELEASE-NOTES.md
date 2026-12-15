@@ -1,31 +1,37 @@
 # MVP05-Plus Beta 4.1
 
+The Dynasty/Roster Save Editor, with roster saves, trades, free agents, call-ups, lineups and much more, and deeper League News.
+
+## Dynasty/Roster Save Editor
+The Dynasty Save Editor now opens roster saves too, and is renamed to match. With a roster save picked, the tabs that need a season are hidden. The save is backed up before each change, as before.
+- **Player Info** (new tab): name, number, bats, throws, height, weight and birth date. In a dynasty, his injury's days left, and *Heal* (or *Lift suspension*). A healed player stays on the injured list until you activate him in the game.
+- **Positions:** a position player's position and secondary on the *Ratings* tab, with the secondary positions the game's Edit Player screen offers (any other position, OF, IF or UTIL). A pitcher's position, SP or RP, is on the *Pitching* tab.
+- **Details** (new tab): plate discipline, bunting, star power and the top prospect flag; how often a hitter chases, takes and misses fastballs and breaking balls against each hand; his spray chart; a pitcher's pickoff move and delivery; and his look (face, hair, skin tone, stance and gear colors).
+- **Lineups** (new tab): a club's four lineups (against righties and lefties, with and without the DH), batting order and positions, and its pitching staff: the rotation, long and middle relief, setup and closer.
+- **Trade** (new tab): up to three players a side between two big-league clubs, hitters for hitters and pitchers for pitchers, each taking the other's spot in the lineup or rotation. In a dynasty it goes into the game's trade log, so the game and League News show it as a trade.
+- **Transactions** (new tab): *Sign Free Agents* and *Call Ups/Send Downs*, as the game names them. The player signed or called up takes the roster spot of the one let go or sent down. In a dynasty you give a free agent his contract, and both moves go into the game's transactions.
+- **Contracts in roster saves:** roster saves keep pay and years too, so a custom roster can carry real salaries into a new dynasty.
+- **Ratings by spreadsheet:** export every player's ratings to a CSV, change them in a spreadsheet, and import it back. Only what you changed is written. Export from a roster save and import into a dynasty to bring a roster update into a running dynasty.
+- **Compare a backup** (*Saves → Backups*): pick a save and *Compare with now* to see what changed for each player since then: clubs, contracts, ratings, positions, player info and injuries.
+
 ## League News
-- **Deadline grades:** every club that made a deal now gets a letter grade, judged by its biggest deal. Winners (B+ and up) and losers (C and down) get a write-up, and the clubs that came out about even get a line each.
-- **Trade grades:** clearer wording when the two players in a deal are about equally good.
-- **Players of the Month:** now its own story: each league's player and pitcher of the month with their month in full and their season so far, the runners-up, and the month's best and worst clubs. Fixed: in a short season whose schedule skips a month, the month after the gap was counted from the start of the season. Hitters are now ranked by runs created, so a big month beats a hot handful of at-bats (Players of the Week too).
-- **New closers:** when a club changes its closer, a story says who took over, where the old closer went (setup, the rotation, the injured list, or gone), and how both have pitched.
-- **Trading block:** a notable player (or one of yours) newly put on his club's trading block gets a story with his season, contract and age. When he's traded, the trade story says how long his club had been shopping him.
-- **Injury history:** injury stories now say when it's a player's second or third trip to the injured list this season, or the same injury that sent him there before. A day-to-day injury mentions his earlier trips to the list.
-- **More history kept:** from one run to the next, League News now remembers each club's pitching roles (closer, setup, rotation), lineups and trading block, plus injured-list trips, suspensions, top-prospect and star power changes, and the standings on each day it's run. Future stories can draw on this.
-- **Ages and star power:** League News now takes a player's birth date and star power from the save. Players the dynasty created (draftees) reuse a retired player's slot in the game's database, and used to get that player's age.
-- **Call-ups and send-downs:** a top prospect or young star getting the call now gets his own headline, with his age and whether it's his first time in the majors. So does a veteran of five or more big-league seasons being sent down: how long he's been in the majors, how he was playing this season and last, whether the move is a surprise, and what's left on his contract (counting only the part of this season still to come). A player called up a second time in a season isn't told it's his first time in the majors. Call-ups and send-downs are also tied to injuries: a player called up around when a teammate went on the injured list takes his spot (with the injury), and one sent down when a teammate came off it made room for him. League News keeps track of each injured-list trip from one run to the next to know this.
+- **Players of the Month:** now a full story, with each league's player and pitcher of the month, their month and season so far, the runners-up, and the month's best and worst clubs. Hitters are now ranked by runs created, so a big month beats a hot handful of at-bats (Players of the Week too).
+- **Deadline grades:** every club that made a deal gets a grade, judged by its biggest deal. Winners and losers get a write-up, and the clubs that came out about even get a line each.
+- **Call-ups and send-downs:** a top prospect or young star getting the call gets his own headline, with his age and whether it's his first time in the majors. So does a veteran sent down after five or more big-league seasons: how long he's been in the majors, how he was playing, whether the move is a surprise, and what's left on his contract.
+- **Injuries behind roster moves:** a player called up when a teammate went on the injured list is said to take his spot, with the injury. One sent down when a teammate came back made room for him.
+- **New closers:** when a club changes its closer, who took over, where the old closer went, and how both have pitched.
+- **Trading block:** a notable player (or one of yours) newly put on his club's trading block gets a story. If he's traded, the trade story says how long he'd been shopped.
+- **Injury history:** a player's second or third trip to the injured list this season, or the same injury that sent him there before.
+- **More history kept:** League News now remembers each club's pitching roles, lineups and trading block, and each player's trips to the injured list, suspensions and prospect and star changes, plus the standings on each day it's run. It builds up from your first run.
 
 ## Launcher
-- **Dynasty/Roster Save Editor:** the Dynasty Save Editor now opens roster saves too, and is renamed to match. Pick a roster save and the Pitching, Ratings, Player Info, Details, Contract, Lineups, Trade and Transactions tabs work on it, along with exporting and importing ratings. The dynasty-only tabs are hidden.
-- **Save Editor, Lineups:** set a club's four lineups (against righties and lefties, with and without the DH): batting order and positions. Set its pitching staff too: the rotation, long and middle relief, setup and closer.
-- **Save Editor, Transactions:** Sign Free Agents, or Call Ups/Send Downs between a club and its own farm teams, named as the game names them. Each takes the roster spot of the player let go or sent down (a hitter for a hitter, a pitcher for a pitcher). In a dynasty both go into the game's transactions, so League News reports them.
-- **Save Editor, Details:** plate discipline, bunting, star power and the top prospect flag; how often a hitter chases, takes and misses fastballs and breaking balls against each hand; his spray chart; a pitcher's pickoff move and delivery; and his look (face, hair, skin tone, stance, gear colors).
-- **Save Editor, contracts in roster saves:** roster saves keep pay and years too, so custom rosters can carry real salaries into a new dynasty.
-- **Save Editor, names:** change a player's first and last name on the Player Info tab, in a dynasty or a roster save.
-- **Save Editor, free agents:** on the Transactions tab. In a dynasty you give the free agent a contract, and the player let go becomes a free agent.
-- **Save Editor, Player Info:** a new tab for a player's number, bats, throws, height, weight and birth date, and his injury: change the days left, or Heal him (Lift suspension for a suspended player). A healed player stays on the injured list until you activate him in the game.
-- **Save Editor, Trade:** trade up to three players a side between two big-league clubs. Hitters go for hitters and pitchers for pitchers, and each takes the other's spot in the lineup or rotation. It goes into the game's trade log, so the game and League News show it as a trade.
-- **Save Editor, ratings by spreadsheet:** export every player's ratings to a CSV, change them in a spreadsheet, and import it back. Only the ratings you changed are written.
-- **Compare a backup:** in Saves > Backups, pick a save and Compare with now to see what changed for each player since then: clubs, contracts, ratings, positions, player info and injuries.
-- **Save Editor, positions:** change a player's position and secondary position, like the game's Edit Player screen. Position players' positions are on the Ratings tab (with the secondary positions the game offers: any other position, OF, IF or UTIL), and a pitcher's position, SP or RP, is on the Pitching tab.
-- **Settings save automatically:** Display, Graphics, Audio and Dynasty Adjustments now save as soon as you change something, so there's no Save button to forget. A resolution you type saves once you stop typing.
-- **Low res pixels:** Sharp pixels is now called Low res pixels, since it was being turned on for a sharper picture when it does the opposite. It draws the game at the console's own low resolution (720 in Xbox 720p mode, otherwise 480) with blocky pixels. The Display settings now say when the render scale isn't being used because it's on, and the log shows the size the game is drawn at.
+- **Settings save automatically:** *Display*, *Graphics*, *Audio* and *Dynasty Adjustments* now save as soon as you change something, so there's no Save button to forget.
+- **Low res pixels:** *Sharp pixels* is now called *Low res pixels*. It was being turned on for a sharper picture, when it does the opposite: it draws the game at the console's own low resolution (720 in Xbox 720p mode, otherwise 480). The Display settings now say when it's on and the render scale isn't being used.
+
+## Fixed
+- **Players of the Month** counted full season totals when the schedule skipped a month (a short season).
+- **League News ages:** players the dynasty created (draftees) were given the age and star power of the retired player whose slot they took in the game's database.
+- **Trade grades:** clearer wording when the two players in a deal are about equally good.
 
 ## Updating
 *Settings → Updates*.

@@ -5,6 +5,13 @@ rem opened by double-click (Explorer runs it as cmd /c "...Build-Source.cmd"): k
 set "PAUSE_AT_END="
 echo %cmdcmdline% | find /i "/c" >nul && set "PAUSE_AT_END=1"
 if defined MVP_NO_PAUSE set "PAUSE_AT_END="
+rem (double-clicked: likely someone after the game, not a developer: say what this is first)
+if defined PAUSE_AT_END (
+ echo This builds MVP05-Plus from its source code, for developers. To play the game, download
+ echo the release zip instead, and run MVP05-Plus-Launcher.exe from it:
+ echo   https://github.com/spy-jam/mvp05-plus/releases
+ echo.
+)
 call :build
 set "RESULT=%errorlevel%"
 if defined PAUSE_AT_END (
