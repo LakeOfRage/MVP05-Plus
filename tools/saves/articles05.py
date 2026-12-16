@@ -1938,12 +1938,12 @@ def legacy_note(x, t, ty, last, got, gave_away=None, seed=""):
                      f"The {C} won it all in {_years(champs)}, and the deal was a big part of it.",
                      f"Without it, the {_years(champs)} championship{'s' if len(champs) > 1 else ''} might not have "
                      "happened.",
-                     f"Look at the {C}' {_years(champs)} title team and this deal is all over it." if C.endswith("s")
+                     f"Look at the {C}' {_years(champs)} title team and this deal is all over it." if C.endswith(("s", "Sox"))
                      else f"Look at the {C}'s {_years(champs)} title team and this deal is all over it.",
                      f"The {_years(champs)} championship ran through this trade.",
                      f"It's a big reason the {C} have a {_years(champs)} title.")
         if pens:
-            return P("p", f"It was a key piece of the {C}' {_years(pens)} pennant." if C.endswith("s") else
+            return P("p", f"It was a key piece of the {C}' {_years(pens)} pennant." if C.endswith(("s", "Sox")) else
                      f"It was a key piece of the {C}'s {_years(pens)} pennant.",
                      f"The {C} reached the World Series in {_years(pens)} with a lot of help from it.",
                      f"The {_years(pens)} pennant owes a lot to this deal.", f"It helped carry the {C} to the {_years(pens)} World Series.",
@@ -1965,12 +1965,12 @@ def legacy_note(x, t, ty, last, got, gave_away=None, seed=""):
                      f"It helped keep the {C} in October: {_years(posts)}.",
                      f"Postseason trips in {_years(posts)} followed for the {C}.",
                      f"October baseball in {_years(posts)} came with it.", f"The {C} kept making the postseason: {_years(posts)}.",
-                     f"It was part of the {C}' postseason runs in {_years(posts)}." if C.endswith("s") else
+                     f"It was part of the {C}' postseason runs in {_years(posts)}." if C.endswith(("s", "Sox")) else
                      f"It was part of the {C}'s postseason runs in {_years(posts)}.")
         if len(posts) == 1:
             return P("o", f"It helped get the {C} to the postseason in {posts[0]}.",
                      f"The {C} made it to October in {posts[0]}, with a lot of help from it.",
-                     f"It played a part in the {C}' {posts[0]} postseason trip." if C.endswith("s") else
+                     f"It played a part in the {C}' {posts[0]} postseason trip." if C.endswith(("s", "Sox")) else
                      f"It played a part in the {C}'s {posts[0]} postseason trip.",
                      f"The {C} were in October in {posts[0]}, and this deal was part of it.",
                      f"A {posts[0]} postseason trip followed for the {C}.",
@@ -2326,7 +2326,7 @@ def deal_review_articles(x, c):
         if champs:
             oct_ = P("o", f" And there's a ring: the {T} won it all in {_years(champs)}.",
                      f" The {T} won the World Series in {_years(champs)} with him.", f" He's a champion with them: {_years(champs)}.",
-                     f" He was part of the {T}' {_years(champs)} title team." if T.endswith("s") else f" He was part of the {T}'s {_years(champs)} title team.",
+                     f" He was part of the {T}' {_years(champs)} title team." if T.endswith(("s", "Sox")) else f" He was part of the {T}'s {_years(champs)} title team.",
                      f" It came with a ring: {_years(champs)}.", f" The {T} won it all with him in {_years(champs)}.")
         elif posts and len(posts) >= 2:
             oct_ = P("o", f" The {T} have made the postseason in {_years(posts)} with him.",
@@ -2594,7 +2594,7 @@ def mood_articles(x, c):
                   f"He's been in {apps} of {x.poss(t)} {G} games, for {ipw(st.get('outs', 0))} innings.",
                   f"In {G} games, the {club} have used him {apps} time{'s' if apps != 1 else ''}.",
                   f"He's thrown just {ipw(st.get('outs', 0))} innings in {G} games.",
-                  f"He's made just {apps} appearance{'s' if apps != 1 else ''} in {G} games.",
+                  f"He's made just {N._num(apps)} appearance{'s' if apps != 1 else ''} in {G} games.",
                   f"The {club} have called on him {apps} time{'s' if apps != 1 else ''} in {G} games.")
         quote = P("q", *MOOD_QUOTES_PEN).replace("{L}", L)
         pen = sorted((q for q in x.save["rosters"][x.db.franchises.index(t)] if q != k and x.role(q)[0] == "RP"
@@ -3223,11 +3223,11 @@ def position_articles(x, c):
         else:
             head = P("h", f"{club} move {last} to {place}", f"{last} shifts to {place}",
                      f"{last} switches to {place} for the {club}", f"{last} is the {club}' {now} now"
-                     if club.endswith("s") else f"{last} is the {club}'s {now} now", f"{last} takes over at {place}",
+                     if club.endswith(("s", "Sox")) else f"{last} is the {club}'s {now} now", f"{last} takes over at {place}",
                      f"New position for {last}: {place}")
             lede = P("l", f"The {full} have moved {nm} from {N.POS_PLACE.get(old, was)} to {place}.",
                      f"{nm} has a new position: the {full} have moved the {was} to {place}.",
-                     f"{nm}, a {was} until now, is the {full}' new {now}." if full.endswith("s") else
+                     f"{nm}, a {was} until now, is the {full}' new {now}." if full.endswith(("s", "Sox")) else
                      f"{nm}, a {was} until now, is the {full}'s new {now}.",
                      f"The {full} are moving {nm} to {place}.", f"{nm} will play {place} for the {full} now.",
                      f"After time as a {was}, {nm} is playing {place} for the {full}.")
@@ -3287,7 +3287,7 @@ def position_articles(x, c):
             if left_:
                 q = max(left_, key=x.value)
                 blocks.append(("p", P("s", f"That leaves {N.POS_PLACE[old]} to {x.name(q)}.",
-                                      f"{x.name(q)} is the {club}' {was} now." if club.endswith("s") else
+                                      f"{x.name(q)} is the {club}' {was} now." if club.endswith(("s", "Sox")) else
                                       f"{x.name(q)} is the {club}'s {was} now.",
                                       f"{N.POS_PLACE[old][0].upper() + N.POS_PLACE[old][1:]} now belongs to {x.name(q)}.",
                                       f"{x.name(q)} takes over at {N.POS_PLACE[old]}.", f"His old spot goes to {x.name(q)}.",
@@ -3321,7 +3321,7 @@ def second_story(x, c, mv, k, t, pub):
     code = N.listed_code(x.db, k)
     now = POS_NOUN.get(code, "player")
     spot = second_place(sc)
-    poss = f"{full}'" if full.endswith("s") else f"{full}'s"
+    poss = f"{full}'" if full.endswith(("s", "Sox")) else f"{full}'s"
     if sc == 13:
         head = P("h", f"{last} becomes a utility man for the {club}", f"{club} list {last} as a utility man",
                  f"{last} can play all over for the {club} now", f"{last} becomes a jack-of-all-trades", f"{club} expand {last}'s role",
@@ -3372,7 +3372,7 @@ def second_story(x, c, mv, k, t, pub):
     if len(spots) == 1 and there:
         q, who = there[0]
         blocks.append(("p", P("t", f"{x.name(who)} is the {club}' regular {POS_NOUN[q]}, so it gives them another "
-                                   "option there." if club.endswith("s") else
+                                   "option there." if club.endswith(("s", "Sox")) else
                               f"{x.name(who)} is the {club}'s regular {POS_NOUN[q]}, so it gives them another option "
                               "there.",
                               f"It gives the {club} cover behind {x.name(who)} at {N.POS_PLACE[q]}.",
@@ -3605,7 +3605,7 @@ def notebook_articles(x, c):
         blocks.append(("p", txt))
     head = pick(seed + "h", f"{C} notebook: {an(w)} {w}-{l} week", f"{C} notebook, week {wk + 1}",
                 f"Inside the {C}: {w}-{l} this week", f"{C} week in review: {w}-{l}", f"{C} notebook: {w}-{l} and what's next",
-                f"The {C}' week: {w}-{l}" if C.endswith("s") else f"The {C}'s week: {w}-{l}")
+                f"The {C}' week: {w}-{l}" if C.endswith(("s", "Sox")) else f"The {C}'s week: {w}-{l}")
     body = first
     return [(("Notebook", head, "Your club's week: results, who's hot, moves and what's next.", x.today, [t],
               [k for _, k, _ in hot[:2]], blocks), head, body, N.WEIGHTS["week"] * 1.2)]
@@ -4045,7 +4045,7 @@ def money_note(x, tr, buyer, seller, seed):
             T = x.club(buyer["team"] if net > 0 else seller["team"])
             out.append(pick(seed + "dn", f"The {T} take on about {N.money(abs(net))} in salary this season.",
                             f"Money changes hands, too: the {T} add about {N.money(abs(net))} to this season's payroll.",
-                            f"The {T}' payroll goes up about {N.money(abs(net))} this season." if T.endswith("s") else
+                            f"The {T}' payroll goes up about {N.money(abs(net))} this season." if T.endswith(("s", "Sox")) else
                             f"The {T}'s payroll goes up about {N.money(abs(net))} this season.",
                             f"It costs the {T} about {N.money(abs(net))} more this season.",
                             f"The {T} are adding about {N.money(abs(net))} in salary.",
@@ -4841,7 +4841,7 @@ def deadline_day_articles(x, c):
             line += " " + P(f"c{t}", f"{nm(ck)} ({ct}) of the {x.club(cand['team'])} would fit.",
                             f"One name to watch: {nm(ck)} ({ct}, {x.club(cand['team'])}).",
                             f"The {x.club(cand['team'])}' {nm(ck)} ({ct}) is the kind of player they're after."
-                            if x.club(cand['team']).endswith("s") else
+                            if x.club(cand['team']).endswith(("s", "Sox")) else
                             f"{nm(ck)} ({ct}) of the {x.club(cand['team'])} is the kind of player they're after.",
                             f"Keep an eye on {nm(ck)} ({ct}) of the {x.club(cand['team'])}.",
                             f"{nm(ck)} ({ct}, {x.club(cand['team'])}) would be a match.",
@@ -7729,7 +7729,7 @@ def award_articles(x, c):
             lede = pick(seed, f"{name} of the {x.full(t)} {is_}.",
                         f"{name}, the {x.full(t)}' {x.describe(k)}, {is_}." if x.club(t).endswith(("s", "Sox")) else
                         f"{name}, {x.describe(k)} for the {x.full(t)}, {is_}.",
-                        f"The {x.full(t)}' {name} {is_}." if x.club(t).endswith("s") else f"The {x.full(t)} have their man: {name} {is_}.",
+                        f"The {x.full(t)}' {name} {is_}." if x.club(t).endswith(("s", "Sox")) else f"The {x.full(t)} have their man: {name} {is_}.",
                         f"It's official: {name} of the {x.full(t)} {is_}.", f"{name}, of the {x.full(t)}, {is_}.")
             also = [PRIZES[p2] for p2 in ("MVP", "Cy Young", "Rookie") if p2 != prize and (by.get(p2) or [[None]])[0][0] == k]
             if also:
@@ -8120,8 +8120,10 @@ def season_end_articles(x, c):
                                          f"{N.money(money)} for {N._num(n)} players already under contract for "
                                          f"{x.year + 1}.",
                                          f"They have {N._num(n)} players signed for {x.year + 1}, at {N.money(money)}.",
-                                         f"{cap(N._num(n))} players are already under contract for {x.year + 1}, "
-                                         f"totaling {N.money(money)}.",
+                                         (f"{cap(N._num(n))} players are already under contract for {x.year + 1}, "
+                                          f"totaling {N.money(money)}." if n < len(N.NUMBERS) else
+                                          f"They already have {n} players under contract for {x.year + 1}, totaling "
+                                          f"{N.money(money)}."),
                                          f"For {x.year + 1}, {N._num(n)} players are signed, for {N.money(money)}.",
                                          f"The {x.year + 1} payroll already has {N.money(money)} for {N._num(n)} players.") + where_))
             need = winter["needs"](t)
@@ -8134,7 +8136,7 @@ def season_end_articles(x, c):
                 continue
             head = pick(f"{t}{x.year}hd", f"{x.club(t)} offseason preview", f"Offseason preview: {x.club(t)}",
                         f"The {x.club(t)} head into the winter",
-                        f"What's next for the {x.club(t)}", f"The {x.club(t)}' winter ahead" if x.club(t).endswith("s") else f"The winter ahead for the {x.club(t)}",
+                        f"What's next for the {x.club(t)}", f"The {x.club(t)}' winter ahead" if x.club(t).endswith(("s", "Sox")) else f"The winter ahead for the {x.club(t)}",
                         f"{x.club(t)}: the offseason outlook")
             dek = pick(f"{t}{x.year}dk", "Who could leave, the payroll and the needs.",
                        "Free agents, money and the holes to fill.",

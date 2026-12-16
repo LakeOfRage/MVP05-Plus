@@ -3717,7 +3717,7 @@ def build(save, db):
             head = (_pick(sd_, f"{L_} out for {span}", f"{L_} done for {span}", f"{L_} sidelined for {span}", f"{L_} lost for {span}", f"Bad news for {db.club(t)}: {L_} out for {span}",
                           f"{L_} won't be back for {span}") if rest_of_year else
                     _pick(sd_, f"{L_} out {short_out}", f"{L_} sidelined {short_out}", f"{L_} to miss {short_out}",
-                          f"{L_} hurt, out {short_out}", f"{db.club(t)}' {L_} out {short_out}" if db.club(t).endswith("s") else
+                          f"{L_} hurt, out {short_out}", f"{db.club(t)}' {L_} out {short_out}" if db.club(t).endswith(("s", "Sox")) else
                           f"{db.club(t)}'s {L_} out {short_out}", f"Injury sidelines {L_} {short_out}"))
         if h["kind"] == 49:  # a suspension, not an injury
             left_ = _out_for(days)
@@ -3850,7 +3850,7 @@ def build(save, db):
             rival = min((r for d in divisions if d["rows"][0]["team"] == t for r in d["rows"][1:]),
                         key=lambda r: r["gb"])
             od_ = odds.get(t, (None,))[0]
-            head = _pick(f"{t}{today}mg", f"{db.club(t)}' magic number: {m_}" if db.club(t).endswith("s") else
+            head = _pick(f"{t}{today}mg", f"{db.club(t)}' magic number: {m_}" if db.club(t).endswith(("s", "Sox")) else
                          f"{db.club(t)}'s magic number: {m_}", f"{db.club(t)} closing in: magic number {m_} in the {dv_}"
                          if m_ > 1 else f"{db.club(t)} one away from the {dv_} title",
                          f"{db.club(t)} close in on the {dv_}: magic number {m_}",
@@ -3961,7 +3961,7 @@ def build(save, db):
                       f"It took {g['innings']} innings, but the {db.club(win)} beat the {db.club(lose)}, {wr}-{lr}.",
                       f"The {db.club(win)} outlasted the {db.club(lose)} {wr}-{lr} in {g['innings']} innings.",
                       f"A long night ended with the {db.club(win)} on top, {wr}-{lr}, after {g['innings']} innings.",
-                      f"{g['innings']} innings in, the {db.club(win)} finally put away the {db.club(lose)}, {wr}-{lr}.",
+                      f"After {g['innings']} innings, the {db.club(win)} finally put away the {db.club(lose)}, {wr}-{lr}.",
                       f"The {db.club(win)} and {db.club(lose)} went {g['innings']} innings before the {db.club(win)} "
                       f"won it, {wr}-{lr}."),
                 g["day"], [win, lose])
@@ -4157,7 +4157,7 @@ def build(save, db):
             fits = [f"the {db.club(x)}" for x in b["fits"][:2]]
             role = ROLE_NAMES.get(b["role"], "").replace("a ", "", 1).replace("an ", "", 1)
             contract = ("in the last year of his contract" if b.get("fa") else
-                        f"with {b['years']} years left on his deal" if b["years"] > 1 else "")
+                        f"with {_num(b['years'])} years left on his deal" if b["years"] > 1 else "")
             body = (_pick(f"{k}{today // 7}tb", f"The {db.club(t)} ({rec[t][0]}-{rec[t][1]}) have {who(k)} on the trading block",
                           f"{who(k)} is available, and the {db.club(t)} ({rec[t][0]}-{rec[t][1]}) are taking calls",
                           f"At {rec[t][0]}-{rec[t][1]}, the {db.club(t)} are open to moving {who(k)}",
@@ -4168,6 +4168,9 @@ def build(save, db):
                     (f" {' and '.join(fits)[0].upper()}{' and '.join(fits)[1:]} are among the clubs looking for "
                      f"{ROLE_NAMES.get(b['role'], 'help')}."
                      if fits else ""))
+            # (the deadline's rumor, with the clubs interested, in place of a plain "on the block" story about him)
+            stories[:] = [st_ for st_ in stories if not (st_["kind"] == "Trade talk" and st_.get("sub") ==
+                                                         "Trading block" and k in st_["players"])]
             add(WEIGHTS["trade_talk"] * db.importance(k) * (1.3 if b.get("fa") else 1), "Trade talk",
                 _pick(f"{k}{today // 7}tt", f"{last(k)} on the {db.city(t)} trading block",
                       f"{db.club(t)} shopping {last(k)}", f"{last(k)} could be on the move",
@@ -4366,7 +4369,7 @@ def build(save, db):
                     body = (f"{who_} struck out {_num(so)} in {inn_} innings against the {O}, allowing "
                             f"{_num(runs_) if runs_ else 'no'} run{'s' if runs_ != 1 else ''}" +
                             (f" on {hits_}" if hits_ else "") + ("." if not won_ else _pick(
-                                f"{k}{d_}pw", f", as the {C} won {hi}-{lo}.", f", in {_an(hi)} {hi}-{lo} {C} win.", f"; the {C} won {hi}-{lo}.", f", and the {C} won {hi}-{lo}.", f" in the {C}' {hi}-{lo} win." if C.endswith("s") else f" in the {C}'s {hi}-{lo} win.", ".")))
+                                f"{k}{d_}pw", f", as the {C} won {hi}-{lo}.", f", in {_an(hi)} {hi}-{lo} {C} win.", f"; the {C} won {hi}-{lo}.", f", and the {C} won {hi}-{lo}.", f" in the {C}' {hi}-{lo} win." if C.endswith(("s", "Sox")) else f" in the {C}'s {hi}-{lo} win.", ".")))
                     if not won_:
                         body = body[:-1] + f", but the {C} lost {hi}-{lo}."
                 add(1.0 + 0.1 * so + (0.8 if cg_sho else 0), "Big game", head, body, d_, [t, other], [k])
@@ -4492,7 +4495,7 @@ def build(save, db):
         body = (_pick(sd_ + "b", f"{who(k)} of the {db.full(t)} has {now_} {label} in {g_} games, on pace for {pseason}",
                       f"With {now_} {label} in {g_} games, {who(k)} of the {db.full(t)} is on pace for {pseason}",
                       f"{who(k)} ({db.club(t)}) is up to {now_} {label} after {g_} games, a pace for {pseason}",
-                      f"{now_} {label} in {g_} games has {who(k)} of the {db.full(t)} on pace for {pseason}",
+                      f"At {now_} {label} in {g_} games, {who(k)} of the {db.full(t)} is on pace for {pseason}",
                       f"{who(k)} of the {db.full(t)} is on track for {pseason} {label}, with {now_} in {g_} games",
                       f"At this rate, {who(k)} ({db.club(t)}) finishes with {pseason} {label}; he has {now_} in {g_} games")
                 + (f" this season. Over 162 games, that's {_an(p162)} {p162}-{PACE_ONE.get(label, label)} pace."
@@ -4639,6 +4642,16 @@ def build(save, db):
         close = abs(leader_gb.get(a, 0) - leader_gb.get(h, 0)) <= 3
         return both + (0.15 if rival and close else 0) + (0.2 if mine(a, h) else 0)
     tomorrow.sort(key=lambda g: -matchup(g))
+    # (one possessive style for everything written: "Jones'", "Royals'", "Red Sox'")
+    for st in stories:
+        st["head"] = house_style(st["head"])
+        if isinstance(st["body"], str):
+            st["body"] = house_style(st["body"])
+    for a in articles:
+        a["head"], a["dek"] = house_style(a["head"]), house_style(a.get("dek", ""))
+        a["blocks"] = [(b[0], house_style(b[1])) + tuple(b[2:]) if isinstance(b[1], str) else
+                       (b[0], [house_style(i) if isinstance(i, str) else i for i in b[1]]) + tuple(b[2:])
+                       if isinstance(b[1], list) else b for b in a["blocks"]]
     return dict(name=save["name"], kind=save["kind"], today=day(today) if today else None, box=save.get("box") or {},
                 next_day=day(next_day) if next_day else None, divisions=divisions, wildcard=wildcard,
                 results=results, upcoming=tomorrow, headlines=headlines, postseason=postseason,
@@ -4987,6 +5000,13 @@ def veteran_down_story(P, f):
     return head, body
 
 
+def house_style(t):
+    """the possessive of a name ending in s is s' (Jones', Royals'), and the Sox's is Sox'"""
+    if not t or "'s" not in t:
+        return t
+    return re.sub(r"(?<=[A-Za-z]s)'s\b|(?<=Sox)'s\b", "'", t)
+
+
 def _pick(seed, *opts):
     """one of opts, the same one every time for the same seed"""
     import zlib
@@ -5188,7 +5208,7 @@ def team_note(g, win, lose, prior, c, cap, v):
     if wr >= 9 and wr > max(q[1] for q in pw):
         return v(f"It was a season high in runs for {c(win)}.", f"{cap(c(win))} hadn't scored that many all season.",
                  f"No game this season had produced more runs for {c(win)}.",
-                     f"{cap(c(win))}' bats had their best night of the year.".replace("s'' ", "s' ") if c(win).endswith("s") else
+                     f"{cap(c(win))}' bats had their best night of the year.".replace("s'' ", "s' ") if c(win).endswith(("s", "Sox")) else
                      f"{cap(c(win))}'s bats had their best night of the year.",
                      f"The offense put up a season high for {c(win)}.",
                      f"{cap(c(win))} {have_(win, has)} never scored more in a game this season.")
@@ -5406,7 +5426,7 @@ def _recap(g, win, lose, before, season, series, snap, div_of, db, user, postsea
     elif wh >= 15:
         text.append(v(f"{cap(c(win))} piled up {wh} hits.", f"{cap(c(win))} pounded out {wh} hits.",
                       f"The {C(win)} banged out {wh} hits.", f"{cap(c(win))} had {wh} hits on the day.", f"The {C(win)} offense rolled up {wh} hits.",
-                      f"{wh} hits for {c(win)}."))
+                      f"It was {_an(wh)} {wh}-hit day for {c(win)}."))
     le = g["ae"] if lose == g["away"] else g["he"]
     if le >= 3:
         text.append(v(f"{cap(c(lose))} made {_num(le)} errors.", f"{cap(c(lose))} hurt {'themselves' if c(lose).startswith('the ') else 'itself'} with {_num(le)} errors.",
@@ -5996,7 +6016,7 @@ def box_stars(bx, PL, pn):
     return " &middot; ".join(out)
 
 
-_POSS_S = re.compile(r"\b([A-Z][A-Za-z.\-]*s)('|&#x27;|&#39;)s\b")
+_POSS_S = re.compile(r"\b([A-Z][A-Za-z.\-]*s(?:</a>|</b>)?)('|&#x27;|&#39;)s\b")  # (a linked name too: "Glaus</a>'s")
 
 
 def ap_possessives(page):

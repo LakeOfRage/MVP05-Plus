@@ -32,6 +32,7 @@ The Dynasty Save Editor now opens roster saves too, and is renamed to match. Wit
 - **Players of the Month** counted full season totals when the schedule skipped a month (a short season).
 - **League News ages:** players the dynasty created (draftees) were given the age and star power of the retired player whose slot they took in the game's database.
 - **Trade grades:** clearer wording when the two players in a deal are about equally good.
+- **League News wording:** the Red Sox' and White Sox' possessives (it said "Red Sox's"), names ending in s ("Jones'", including the power rankings' leaders), and a few sentences that started with a number.
 
 ## Updating
 *Settings → Updates*.
