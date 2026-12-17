@@ -607,6 +607,7 @@ def gui(root):
     mods_tab(tabs, root, tk, ttk)
     music_tab(tabs, root, tk, ttk)
     settings_tab(tabs, root, tk, ttk)
+    fit_to_tab(tabs)
 
     # --- what's installed, with Launch: shown when the game is ready to play
     ready = ttk.Frame(tab)
@@ -2191,6 +2192,32 @@ def desktop_resolution():
         return (w, h) if w > 0 and h > 0 else None
     except Exception:
         return None
+
+
+def fit_to_tab(nb):
+    """a ttk.Notebook as tall as the tab that's open (Tk makes it as tall as its tallest): the other tabs give up
+    their height while they're closed and keep the widest tab's width, so the window doesn't jump sideways"""
+    st = {"w": 0}
+
+    def fit(_=None):
+        try:
+            sel = nb.select()
+            tabs_ = nb.tabs()
+        except Exception:
+            return
+        if not st["w"]:
+            nb.update_idletasks()
+            st["w"] = max((nb.nametowidget(t).winfo_reqwidth() for t in tabs_), default=1)
+        for t in tabs_:
+            f = nb.nametowidget(t)
+            open_ = t == sel
+            f.grid_propagate(open_)
+            f.pack_propagate(open_)
+            if not open_:
+                f.configure(width=st["w"], height=1)
+    nb.bind("<<NotebookTabChanged>>", fit, add="+")
+    nb.after_idle(fit)
+    return fit
 
 
 # Game Tweaks, by group (Dynasty a page in the Tools tab, Graphics a window from Settings): (key in
@@ -4809,6 +4836,7 @@ def save_editor_tool(frm, root, tk, ttk):
     note.grid(row=4, column=0, columnspan=3, sticky="w", pady=(6, 0))
     book = ttk.Notebook(frm)
     book.grid(row=3, column=0, columnspan=3, sticky="nwe", pady=(10, 0))
+    book.after_idle(lambda: fit_to_tab(book))
     saves, st = [], {}
 
     def say(text, colour="#555"):
@@ -4867,6 +4895,7 @@ def save_editor_tool(frm, root, tk, ttk):
     slist, sfound, schosen, _ = finder(plf, "Player", lambda e, k: True, height=3)
     pbook = ttk.Notebook(plf)
     pbook.grid(row=2, column=0, columnspan=2, sticky="nwe", pady=(6, 0))
+    pbook.after_idle(lambda: fit_to_tab(pbook))
     shows = {}  # (each tab's show; a tab is read when it's opened, once a player, so edits on another tab stay)
 
     def sshow(*_):
