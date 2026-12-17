@@ -1449,11 +1449,12 @@ PT_MARKS = ((1, 4, 8, 12, 16, 20, 24, 28, 32), (1, 3, 7, 10, 13, 17, 20, 23, 27)
             (1, 7, 16, 25, 34, 43, 52, 60, 68))
 
 
-def role_check(code, pitcher, games, s, rotation=False, hitters=100, pitchers=100):
+def role_check(code, pitcher, games, s, rotation=False, hitters=100, pitchers=100, closers=0.2):
     """How the game scores a big-leaguer's role (0x45FBA0): code his status (f32), games his club's, s his season in
     the big leagues (ab, bb, sf; g, outs, sv, and gs and bs from the season table: _pitch_now), rotation whether he's
     in his club's; hitters the Dynasty Adjustments' choice (HITTER_MARKS, or custom marks), pitchers its percent of
-    the game's marks (or custom ones). dict(earned (0 = Indispensable/Ace ... past the last: below it), score 0-24 (13
+    the game's marks (or custom ones); closers the save chances a game a Closer needs (0.2 the game's; the Dynasty
+    Adjustments' experimental setting changes it in the game through a hook). dict(earned (0 = Indispensable/Ace ... past the last: below it), score 0-24 (13
     before 15 games), pa (a game), starts, innings)"""
     names = STATUS_PIT if pitcher else STATUS_HIT
     n = len(names)
@@ -1479,7 +1480,7 @@ def role_check(code, pitcher, games, s, rotation=False, hitters=100, pitchers=10
             earned = 1
         elif starts >= c:
             earned = 2
-        elif games and (s.get("sv", 0) + s.get("bs", 0)) / games >= 0.2:
+        elif games and (s.get("sv", 0) + s.get("bs", 0)) / games >= closers:
             earned = 3
         else:
             earned = 4 if ip > d else 5 if ip > d // 2 else 6
@@ -1498,6 +1499,8 @@ def role_check(code, pitcher, games, s, rotation=False, hitters=100, pitchers=10
 # (0x6360D8): before his club's 15th game the weights slide from these to his row
 MOOD_WEIGHTS = ((0.3, 0.05, 0.3, 0.35), (0.3, 0.15, 0.3, 0.25), (0.25, 0.3, 0.25, 0.2), (0.25, 0.4, 0.2, 0.15))
 MOOD_EARLY = (0.2, 0.2, 0.2, 0.4)
+# names for the four kinds (the game never names or shows them: MVP05-Plus's, by what each weighs most)
+PERSONALITIES = ("Contract first", "Role first", "Balanced", "Team first")
 # the team part by his club's expectation (the team record's field 0x37, 0-7: 0 expected to win, 5 rebuilding) and its
 # winning percentage (over .600, .550, .500, .475, .425, .375, then the rest: 0x6360E8, 0x5AF10C)
 TEAM_WIN_MARKS = (0.6, 0.55, 0.5, 0.475, 0.425, 0.375, 0.0)
@@ -1600,8 +1603,8 @@ PT_CUSTOM_PIT = ("playing_time_custom_ace", "playing_time_custom_starter", "play
 
 
 def playing_time_marks(root):
-    """the Dynasty Adjustments' playing time, from the settings file beside the game: (hitters, pitchers) as
-    role_check takes them. 100 the game's own; hitters 1-3 a set of the Launcher's; 0 custom, then hitters' four
+    """the Dynasty Adjustments' playing time, from the settings file beside the game: (hitters, pitchers, closers) as
+    role_check takes them (closers: playing_time_closers, save chances a game in hundredths, 20 the game's). 100 the game's own; hitters 1-3 a set of the Launcher's; 0 custom, then hitters' four
     plate appearances a game (the settings keep hundredths) and pitchers' four marks by the 40th game (an Ace's
     starts, a Starter's, a Spot Starter's, a reliever's innings)"""
     cfg = {}
@@ -1614,13 +1617,14 @@ def playing_time_marks(root):
     except (OSError, TypeError):
         pass
     hit, pit = cfg.get("playing_time_hitters", 100), cfg.get("playing_time_pitchers", 100)
+    closers = cfg.get("playing_time_closers", 20) / 100 or 0.2
     if hit == 0:
         v = [cfg.get(k, 0) / 100 for k in PT_CUSTOM_HIT]
         hit = tuple(v) if all(v) else 100
     if pit == 0:
         v = [cfg.get(k, 0) for k in PT_CUSTOM_PIT]
         pit = tuple(v) if all(v) else 100
-    return hit, pit
+    return hit, pit, closers
 
 
 def status_name(code, pitcher):

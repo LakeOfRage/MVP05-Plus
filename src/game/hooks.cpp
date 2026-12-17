@@ -283,6 +283,25 @@ X86_FUNC(sub_0019FB30) {
     __imp__sub_0019FB30(ctx, base);
 }
 
+// Closers' playing time (experimental). The role a pitcher's playing time earns (0x45FAD0, cdecl: the rotation flag, then
+// his save chances a team game as a float, ...; ebx his starts; FORMAT_NOTES "Player mood") makes him a Closer at
+// 0.2 save chances a game (0x58E688, a 0.2 the game uses for other things too, so it isn't changed). The ratio is
+// scaled instead, so the setting's mark (playing_time_closers, hundredths) acts as the 0.2. Both callers, the role
+// part (0x45FC4B) and the individual part (0x474272), go through here.
+X86_EXTERN_FUNC(__imp__sub_0045FAD0);
+X86_FUNC(sub_0045FAD0) {
+    uint32_t mark = tools::g_playing_time_closers;
+    if (mark && mark != 20 && mark <= 100) {
+        uint32_t bits = kernel::R32(ctx.esp + 8);
+        float ratio;
+        std::memcpy(&ratio, &bits, 4);
+        ratio *= 20.0f / float(mark);
+        std::memcpy(&bits, &ratio, 4);
+        kernel::W32(ctx.esp + 8, bits);
+    }
+    __imp__sub_0045FAD0(ctx, base);
+}
+
 // Injury length. The dynasty keeps every player's injury in "attrib.dat" (vtable 0x5ADCC4, records of 60 bytes at
 // [this+0x24], count at [this+0x20]): field 30 is the injury's kind and field 31 (the record's byte at +0x14) the days
 // left. A new injury's days are written through SetField (0x1A1CA0, thiscall: field, record, value), from the game

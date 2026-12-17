@@ -18,6 +18,7 @@ def run(src):
     ed.set_positions(k,4,13); i=ed.info(k); ed.set_info(k,5,i["bats"],i["throws"],i["height"],i["weight"]+5,i["born"])
     ed.set_name(k,"Michael","Sweeney"); ed.set_contract(k, 9_000_000, 3)
     ns=("AAA","Backup") if ed.status(k)["role"]!="Backup" else ("AAA","Everyday"); ed.set_status(k,*ns)
+    np_=(ed.personality(k)+1)%4; ed.set_personality(k,np_)
     p=ed.pitches(g); ed.set_pitching(g, 90, p["fastball"]["control"], p["fastball"]["velocity"])
     ed.set_details(k, discipline=90, stance=12)
     L=ed.lineups(KC); o=L["lineups"][0]; o[0],o[1]=o[1],o[0]; ed.set_lineup(KC,0,o)
@@ -36,7 +37,7 @@ def run(src):
     ok_sig = C.verify_xbox(out) if dyn else bool(R.read(out))
     e2=E.open_save(f)
     checks = dict(sig=ok_sig, rating=e2.ratings(k)["contact_r"]==r["contact_r"], pos=e2.positions(k)==(4,13),
-        name=e2.name(k)=="Michael Sweeney", contract=e2.contract(k)==(9_000_000,3), status=(e2.status(k)["level"],e2.status(k)["role"])==ns, stamina=e2.pitches(g)["stamina"]==90,
+        name=e2.name(k)=="Michael Sweeney", contract=e2.contract(k)==(9_000_000,3), status=(e2.status(k)["level"],e2.status(k)["role"])==ns, personality=e2.personality(k)==np_, stamina=e2.pitches(g)["stamina"]==90,
         details=e2.details(k)["discipline"]==90 and e2.details(k)["stance"]==12,
         lineup=e2.lineups(KC)["lineups"][0][0]==o[0], closer=e2.lineups(KC)["roles"]["CP"]==rl["CP"], next_starter=e2.next_starter(KC)==nx,
         trade=a[0] in e2.roster(NY) and b[0] in e2.roster(KC), signed=fa in e2.roster(KC) and rel in e2.free_agents(),

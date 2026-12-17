@@ -2262,6 +2262,14 @@ TWEAKS = {
           "MVP 05 Default: Ace 8 starts, reliever 17 innings": 100,
           "Harder: Ace 10 starts, reliever 21 innings": 125,
           "Custom...": 0}),
+        ("playing_time_closers", "Closers' playing time",
+         "Experimental. How often a closer needs a save chance (a save or a blown save) to count as a Closer. By "
+         "default, one every 5 games; under that he counts as Relief. Changes the game's own check through "
+         "MVP05-Plus.",
+         {"MVP 05 Default: a save chance every 5 games": 20,
+          "Easier: a save chance every 7 games": 14,
+          "Much easier: a save chance every 10 games": 10,
+          "Harder: a save chance every 4 games": 25}),
         ("dev_speed", "Player development",
          "The chance a player's ratings go up in the off-season, by his age and star level. By default, a "
          "25-year-old 3-star has a 60% chance, and 3-stars and better always go up until 23.",
@@ -5248,6 +5256,8 @@ def save_editor_tool(frm, root, tk, ttk):
     ttk.Combobox(cstat, textvariable=clevel, values=list(E.LEVELS), state="readonly", width=5).pack(side="left")
     crole_box = ttk.Combobox(cstat, textvariable=crole, state="readonly", width=14)
     crole_box.pack(side="left", padx=(6, 0))
+    cpers = ttk.Button(cstat, text="Personality...", state="disabled")
+    cpers.pack(side="left", padx=(12, 0))
     cplay = ttk.Label(cf, text="", foreground="#555", wraplength=540, justify="left")
     cplay.grid(row=7, column=0, columnspan=2, sticky="w", pady=(4, 0))
     cinfo = ttk.Label(cf, text="", foreground="#555")
@@ -5289,6 +5299,7 @@ def save_editor_tool(frm, root, tk, ttk):
         try:
             import news05 as N_
             r = e.playing_time(k, *N_.playing_time_marks(root))
+            st["cmood"] = r
         except Exception:
             r = None
         if not r:
@@ -5296,8 +5307,10 @@ def save_editor_tool(frm, root, tk, ttk):
         if r["early"]:
             return f"Playing time: too early to judge ({r['games']} games). He's content with his role."
         p_ = r["parts"]
+        import news05 as N_
         return (f"Playing time: {r['earned']} ({r['use']}). He's {r['feel']} with his role.\n"
-                f"Happiness: about {r['happy']} of 100 (his own play {p_['individual']:.0f} of 24, the team "
+                f"Happiness: about {r['happy']} of 100, {N_.PERSONALITIES[r['personality']].lower()} "
+                f"(his own play {p_['individual']:.0f} of 24, the team "
                 f"{p_['team']} of 25, his role {p_['role']} of 24, his contract {p_['contract']} of 25)."
                 + (" Being on the trading block pulls him 15 toward 50." if r["on_block"] else ""))
 
@@ -5344,6 +5357,7 @@ def save_editor_tool(frm, root, tk, ttk):
             clevel.set(stt["level"]), crole.set(stt["role"])
             st["cstatus"] = (stt["level"], stt["role"])
             cplay.configure(text=playing_time_line(e, k), foreground="#555")
+            cpers.configure(state="normal")
         except Exception:
             clevel.set(""), crole.set("")
             st["cstatus"] = None
@@ -5374,7 +5388,89 @@ def save_editor_tool(frm, root, tk, ttk):
             "#b26b00" if over else "#1a7f37")
 
     clist.bind("<<ListboxSelect>>", cshow)
-    clist.bind("<<Cleared>>", lambda _: csave.configure(state="disabled"))
+    clist.bind("<<Cleared>>", lambda _: (csave.configure(state="disabled"), cpers.configure(state="disabled")))
+
+    def personality_window():
+        """his personality, what each weighs and what counts, in a window; picked and saved there"""
+        import news05 as N_
+        k = st.get("ck")
+        if k is None:
+            return
+        try:
+            e = editor()
+            kind = e.personality(k)
+            pit = e.status(k)["pitcher"]
+        except Exception as ex:
+            return say(f"Can't read that save: {ex}", "#a33")
+        mood = st.get("cmood") if st.get("ck") == k else None
+        w = tk.Toplevel(cf.winfo_toplevel())
+        w.title(f"{e.name(k)}: personality")
+        w.transient(cf.winfo_toplevel())
+        w.resizable(False, False)
+        f = ttk.Frame(w, padding=14)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, wraplength=470, justify="left", text=(
+            "The game rates each player's happiness out of 100 from four things, weighted by his personality. "
+            "The game never shows or names personalities: these names are MVP05-Plus's, by what each cares about "
+            "most. Pick one to change his.")).grid(row=0, column=0, columnspan=5, sticky="w", pady=(0, 8))
+        heads = ("", "Own play", "Team record", "Role", "Contract")
+        for c, t in enumerate(heads):
+            ttk.Label(f, text=t, foreground="#666").grid(row=1, column=c, sticky="w", padx=(0, 12))
+        pick = tk.IntVar(value=kind)
+        for i, (nm, row) in enumerate(zip(N_.PERSONALITIES, N_.MOOD_WEIGHTS)):
+            ttk.Radiobutton(f, text=nm, variable=pick, value=i).grid(row=2 + i, column=0, sticky="w", pady=1)
+            for c, v in enumerate(row):
+                ttk.Label(f, text=f"{round(v * 100)}%").grid(row=2 + i, column=1 + c, sticky="w")
+        own = ("his home runs per hit against his power, his average against his contact, his steals against "
+               "his speed." if not pit else
+               "for a starter, wins, strikeouts and ERA against last season's at the same point; for a reliever, "
+               "strikeouts and ERA; for a closer, saves, strikeouts and ERA. ERA is all or nothing: no more than "
+               "15% worse than last season's (25% for a reliever) gets full marks.")
+        role = ("his plate appearances a game against his status (the Contract tab's line)." if not pit else
+                "his starts, save chances or innings against his status. Any starter in the rotation is happy with "
+                "his role, whatever his spot in it. Losses, innings per start and the spot in the rotation don't "
+                "count anywhere.")
+        what = (f"Own play: {own}\nRole: {role}\nTeam record: his club's winning percentage against what "
+                "it's expected to do (a rebuilding club's players are content with less).\nContract: his pay, years "
+                "and promised role against what he asked for when he signed.\nA poor role score also takes up to half "
+                "off his own play and the team record; the first 15 games ease in; being on the trading block pulls "
+                "him 15 toward 50.")
+        ttk.Label(f, text="What counts", font=("Segoe UI", 9, "bold")).grid(row=6, column=0, columnspan=5,
+                                                                         sticky="w", pady=(10, 0))
+        ttk.Label(f, text=what, wraplength=470, justify="left", foreground="#444").grid(
+            row=7, column=0, columnspan=5, sticky="w")
+        if mood:
+            p_ = mood["parts"]
+            ttk.Label(f, wraplength=470, justify="left", text=(
+                f"Now: about {mood['happy']} of 100 (own play {p_['individual']:.0f} of 24, team record "
+                f"{p_['team']} of 25, role {p_['role']} of 24, contract {p_['contract']} of 25).")).grid(
+                row=8, column=0, columnspan=5, sticky="w", pady=(8, 0))
+
+        def save():
+            try:
+                e2 = editor()
+                e2.set_personality(k, pick.get())
+                if not e2.changed:
+                    return w.destroy()
+                e2.write(root, "Save Editor - personality")
+            except Exception as ex:
+                w.destroy()
+                return say(f"Nothing was changed: {ex}.", "#a33")
+            w.destroy()
+            load_saves()
+            try:  # (his line again; the pay, years and status boxes keep what's in them)
+                cplay.configure(text=playing_time_line(editor(), k))
+            except Exception:
+                pass
+            say(f"Saved {e2.name(k)}'s personality: {N_.PERSONALITIES[pick.get()]}. The old save is in Saves > "
+                "Backups.", "#1a7f37")
+        bar = ttk.Frame(f)
+        bar.grid(row=9, column=0, columnspan=5, sticky="e", pady=(12, 0))
+        ttk.Button(bar, text="Close", command=w.destroy).pack(side="right")
+        ttk.Button(bar, text="Save", command=save).pack(side="right", padx=(0, 6))
+        w.grab_set()
+
+    cpers.configure(command=personality_window)
     csave.configure(command=csave_go)
 
     # ---- trade ---------------------------------------------------------------------------------------------------

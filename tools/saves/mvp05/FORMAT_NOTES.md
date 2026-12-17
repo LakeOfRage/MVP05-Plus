@@ -416,6 +416,9 @@ all): four parts, individual, team, role and contract, each scored out of 25 (24
   +1, smaller -1, 0-4 points; 9-12 give 8-24 but aren't set there). Most players are 2, 2, 2 (23); the screens'
   "vastly underpaid" (Webb) is 0, 0, 2.
 - In a contract talk (0x462C35) the role a player asks for is capped at his status while he's under contract.
+- f1B is spread evenly over 0-3 (3,225 players in the 2007 save: 790/810/813/812) and kept from season to season:
+  the game seems to deal it at random, and never shows or names it. MVP05-Plus calls the rows Contract first, Role
+  first, Balanced and Team first.
 - This season's big-league pitching (tagged table 21; table 18 last season's alike): 12 bytes a pitcher by his row in
   the 1800-entry key list: G bits 0-7, IP 8-16, thirds 17-18, W 19-24, L 25-31, R 32-39, ER 40-47, SV 48-54, blown
   saves 55-60, starts 64-69 (checked against the history of 324 big-league pitchers: news05._pitch_now). The

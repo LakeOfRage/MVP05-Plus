@@ -33,5 +33,8 @@ assert [N._tier(v, 10, 0.3) for v in (14, 12, 10, 8, 3)] == [24, 15, 12, 9, 0]
 assert N.happiness(0, 41, (24, 25, 24, 25))["total"] >= 95 and N.happiness(0, 41, (0, 0, 0, 0))["total"] == 0
 for ab, choice, want in ((110, 2, 24), (110, 100, 8), (125, 1, 24), (125, 100, 8)):  # (the Dynasty Adjustments' choices)
     assert N.role_check(1, False, G, dict(ab=ab), False, hitters=choice)["score"] == want, (ab, choice)
+# closers (the experimental setting): 6 save chances in 41 games is a Closer at one every 7, Relief at the game's 0.2
+assert N.role_check(3, True, G, dict(g=12, outs=36, sv=5, bs=1, gs=0), False, closers=0.14)["earned"] == 3
+assert N.role_check(3, True, G, dict(g=12, outs=36, sv=5, bs=1, gs=0), False)["earned"] != 3
 print("all good" if not bad else f"{bad} wrong")
 sys.exit(1 if bad else 0)

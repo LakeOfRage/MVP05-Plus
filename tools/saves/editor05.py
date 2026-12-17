@@ -1246,7 +1246,21 @@ class Editor:
         self.x[o:o + 60] = bytes(r[36:] + r[:36])
         self.changed.append(f"{self.name(k)}: status {level} {role}")
 
-    def playing_time(self, k, hitters=100, pitchers=100):
+    def personality(self, k):
+        """his kind, 0-3 (f1B): how his happiness weighs its four parts (N.MOOD_WEIGHTS, named N.PERSONALITIES)"""
+        return _fields(_record(self.x, self._row(k))[1])["f1B"] & 3
+
+    def set_personality(self, k, kind):
+        if kind not in range(4):
+            raise EditError("a personality is one of " + ", ".join(N.PERSONALITIES))
+        if kind == self.personality(k):
+            return
+        o, r = _record(self.x, self._row(k))
+        _set_fields(r, f1B=kind)
+        self.x[o:o + 60] = bytes(r[36:] + r[:36])
+        self.changed.append(f"{self.name(k)}: personality {N.PERSONALITIES[kind]}")
+
+    def playing_time(self, k, hitters=100, pitchers=100, closers=0.2):
         """how the game sees him (N.role_check, N.happiness): the role his playing time earns against the one he
         expects, and his happiness's four parts. hitters/pitchers: the Dynasty Adjustments' choices. dict(games,
         expected, earned ("an Everyday player's"), use (his numbers, in words), score 0-24, feel, early (under 15
@@ -1274,7 +1288,7 @@ class Editor:
         if pit:
             now["gs"], now["bs"] = gs, bs
         rot = pit and k in self.lineups(club)["roles"]["SP"]
-        c = N.role_check(st["code"], pit, games, now, rot, hitters, pitchers)
+        c = N.role_check(st["code"], pit, games, now, rot, hitters, pitchers, closers)
         e_ = c["earned"]
         if not pit:
             use = f"{c['pa']:.1f} plate appearances a game"
@@ -1308,7 +1322,7 @@ class Editor:
                     earned=whose[names[e_]] if e_ < len(names) else "less than " + whose[names[-1]], use=use,
                     score=score, feel=feel, early=games < 15, happy=h["total"],
                     parts=dict(individual=ind, team=team, role=score, contract=cont), shares=h["weights"],
-                    on_block=block)
+                    on_block=block, personality=f["f1B"] & 3)
 
     def heal(self, k):
         self.set_injury_days(k, 0)
@@ -1471,6 +1485,8 @@ def compare(old, new, club=None):
                                  ("born", lambda v: f"born {v}")):
                     if ia[f_] != ib[f_]:
                         ch.append(f"{show(ia[f_])} to {show(ib[f_])}")
+                if a.personality(k) != b.personality(k):
+                    ch.append(f"personality {N.PERSONALITIES[a.personality(k)]} to {N.PERSONALITIES[b.personality(k)]}")
                 ta, tb = a.status(k), b.status(k)
                 if ta["code"] != tb["code"]:
                     ch.append(f"status {ta['level']} {ta['role']} to {tb['level']} {tb['role']}")
