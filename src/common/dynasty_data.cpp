@@ -198,11 +198,14 @@ void Apply() {
 // four tables of 9 bytes by each 20 team games (0x5AF174: starts for an Ace in the rotation, 0x5AF17D and 0x5AF186
 // starts for a Starter and a Spot Starter out of it, 0x5AF18F games for Relief; read only at 0x45FB25-0x45FB64).
 // playing_time_hitters picks the hitters' four (100 the game's; 1 rounded down, 2 bench friendly, 3 strict: the
-// Launcher's choices, news05.HITTER_MARKS), playing_time_pitchers makes the pitchers' its percent of themselves; once
-// the image is in memory and before it runs, and only while the tables hold the game's own values.
+// Launcher's choices, news05.HITTER_MARKS; 0 custom, playing_time_custom_1-4 in hundredths), playing_time_pitchers
+// makes the pitchers' its percent of themselves (0 custom: playing_time_custom_ace/starter/spot/relief, each table's
+// mark by the 40th game, the rest of its row scaled to match); once the image is in memory and before it runs, and
+// only while the tables hold the game's own values.
 void PlayingTime() {
     const uint32_t hit = tools::g_playing_time_hitters,
-                   pit = std::clamp<uint32_t>(tools::g_playing_time_pitchers, 25, 200);
+                   pit = tools::g_playing_time_pitchers ? std::clamp<uint32_t>(tools::g_playing_time_pitchers, 25, 200)
+                                                        : 100;
     static const float kPa[4] = {4.2f, 3.5f, 2.65f, 1.35f};
     static const float kChoices[3][4] = {{4.0f, 3.0f, 2.0f, 1.0f}, {3.5f, 2.5f, 1.5f, 0.5f}, {4.4f, 3.8f, 3.0f, 1.5f}};
     static const uint8_t kPit[36] = {1, 4, 8, 12, 16, 20, 24, 28, 32, 1, 3, 7, 10, 13, 17, 20, 23, 27,
@@ -213,19 +216,30 @@ void PlayingTime() {
         if (hit != 100 || pit != 100) LOGR("playing time: the tables aren't the game's own; left alone");
         return;
     }
-    if (hit >= 1 && hit <= 3) {
+    const uint32_t* custom_hit[4] = {&tools::g_pt_custom[0], &tools::g_pt_custom[1], &tools::g_pt_custom[2],
+                                     &tools::g_pt_custom[3]};
+    bool hit_custom = hit == 0 && *custom_hit[0] && *custom_hit[1] && *custom_hit[2] && *custom_hit[3];
+    if ((hit >= 1 && hit <= 3) || hit_custom) {
         for (int i = 0; i < 4; i++) {
-            float v = kChoices[hit - 1][i];
+            float v = hit_custom ? float(*custom_hit[i]) / 100.0f : kChoices[hit - 1][i];
             uint32_t bits;
             std::memcpy(&bits, &v, 4);
             kernel::W32(0x5AF164 + 4 * i, bits);
         }
     }
-    if (pit != 100) {
+    const uint32_t* cp = &tools::g_pt_custom[4];
+    bool pit_custom = tools::g_playing_time_pitchers == 0 && cp[0] && cp[1] && cp[2] && cp[3];
+    if (pit_custom) {  // (each row scaled so its mark at the 40th game, column 2, is the one asked)
+        auto* p = static_cast<uint8_t*>(kernel::HostPtr(0x5AF174));
+        for (int r = 0; r < 4; r++)
+            for (int c = 0; c < 9; c++)
+                p[9 * r + c] = uint8_t(std::clamp(
+                    int(kPit[9 * r + c] * double(std::min<uint32_t>(cp[r], 255)) / kPit[9 * r + 2] + 0.5), 1, 255));
+    } else if (pit != 100) {
         auto* p = static_cast<uint8_t*>(kernel::HostPtr(0x5AF174));
         for (int i = 0; i < 36; i++) p[i] = uint8_t(std::clamp(int(kPit[i] * int(pit) / 100.0 + 0.5), 1, 255));
     }
-    if ((hit >= 1 && hit <= 3) || pit != 100)
+    if ((hit >= 1 && hit <= 3) || hit_custom || pit != 100 || pit_custom)
         LOGR("playing time: hitters' choice %u, pitchers %u%% of the game's marks", hit, pit);
 }
 

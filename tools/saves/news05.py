@@ -559,6 +559,7 @@ def read_save(data):
     pitch_ratings = _pitch_ratings(x)
     blocks = _trade_blocks(x)
     staff = _staff(x)
+    pitch_now = _pitch_now(x)
     clubs = _club_state(x)
     all_stars = _all_stars(x)
     placed, listed = _placed(x)
@@ -569,7 +570,7 @@ def read_save(data):
         user = struct.unpack_from("<I", x, marks[len(marks) - 3] + 8)[0]
     return dict(name=name, kind=kind, records=records, games=games, trades=trades, moves=moves, hurt=hurt, blocks=blocks,
                 names=names, rosters=rosters, placed=placed, listed=listed, feed=feed, user=user, history=history,
-                careers=careers, contracts=contracts, positions=positions, born=born, pos_codes=codes, sec_codes=second, prospects=prospect, stars=star, status=status, speeds=speed, fielding=fielding, ratings=ratings, pitch_ratings=pitch_ratings, staff=staff, clubs=clubs, all_stars=all_stars)
+                careers=careers, contracts=contracts, positions=positions, born=born, pos_codes=codes, sec_codes=second, prospects=prospect, stars=star, status=status, speeds=speed, fielding=fielding, ratings=ratings, pitch_ratings=pitch_ratings, staff=staff, pitch_now=pitch_now, clubs=clubs, all_stars=all_stars)
 
 
 def _line(b):
@@ -1449,32 +1450,39 @@ PT_MARKS = ((1, 4, 8, 12, 16, 20, 24, 28, 32), (1, 3, 7, 10, 13, 17, 20, 23, 27)
 
 
 def role_check(code, pitcher, games, s, rotation=False, hitters=100, pitchers=100):
-    """How the game scores a big-leaguer's role: code his status (f32), games his club's, s his season's numbers
-    (ab, bb, sf; g, outs, sv), rotation whether he's in his club's; hitters the Dynasty Adjustments' choice
-    (HITTER_MARKS), pitchers its percent of the game's marks. dict(earned (0 = Indispensable/Ace ... past the last: below it), score 0-24 (13 before 15
-    games), pa (a game), starts (estimated: the save keeps no starts))"""
+    """How the game scores a big-leaguer's role (0x45FBA0): code his status (f32), games his club's, s his season in
+    the big leagues (ab, bb, sf; g, outs, sv, and gs and bs from the season table: _pitch_now), rotation whether he's
+    in his club's; hitters the Dynasty Adjustments' choice (HITTER_MARKS, or custom marks), pitchers its percent of
+    the game's marks (or custom ones). dict(earned (0 = Indispensable/Ace ... past the last: below it), score 0-24 (13
+    before 15 games), pa (a game), starts, innings)"""
     names = STATUS_PIT if pitcher else STATUS_HIT
     n = len(names)
     b = min(games // 20, 8)
-    pa = starts = None
+    pa = None
+    starts, ip = s.get("gs"), s.get("outs", 0) // 3
     if not pitcher:
         pa = (s.get("ab", 0) + s.get("bb", 0) + s.get("sf", 0)) / games if games else 5.0
-        marks = HITTER_MARKS.get(hitters, PA_MARKS)
+        marks = hitters if isinstance(hitters, (tuple, list)) else HITTER_MARKS.get(hitters, PA_MARKS)
         earned = next((i for i, m in enumerate(marks) if pa > m), n + 4 if games > 20 else 0)
     else:
-        a, b_, c, d = (max(1, round(t[b] * pitchers / 100)) for t in PT_MARKS)
+        if isinstance(pitchers, (tuple, list)):  # (custom: by the 40th game, an Ace's starts, a Starter's and a
+            # Spot Starter's out of the rotation, a reliever's innings; the game's tables made those over theirs)
+            a, b_, c, d = (max(1, int(t[b] * v / t[2] + 0.5)) for t, v in zip(PT_MARKS, pitchers))
+        else:
+            a, b_, c, d = (max(1, int(t[b] * pitchers / 100 + 0.5)) for t in PT_MARKS)
         g, outs = s.get("g", 0), s.get("outs", 0)
-        starts = max(0, min(g, round((outs - 3 * g) / 12))) if g else 0  # (15 outs a start, 3 a relief outing)
+        if starts is None:  # (no season table: estimated, 15 outs a start and 3 a relief outing)
+            starts = max(0, min(g, round((outs - 3 * g) / 12))) if g else 0
         if rotation:
             earned = 0 if starts >= a else 1
         elif starts >= b_:
             earned = 1
         elif starts >= c:
             earned = 2
-        elif games and s.get("sv", 0) / games >= 0.2 * pitchers / 100:
+        elif games and (s.get("sv", 0) + s.get("bs", 0)) / games >= 0.2:
             earned = 3
         else:
-            earned = 4 if g > d else 5 if g > d // 2 else 6
+            earned = 4 if ip > d else 5 if ip > d // 2 else 6
     if games < 15:
         score = 13
     elif earned <= 1:
@@ -1482,22 +1490,137 @@ def role_check(code, pitcher, games, s, rotation=False, hitters=100, pitchers=10
     else:
         d_ = code - earned
         score = 24 if d_ >= 2 else 18 if d_ == 1 else 13 if d_ == 0 else 8 if d_ == -1 else 0
-    return dict(earned=earned, score=score, pa=pa, starts=starts)
+    return dict(earned=earned, score=score, pa=pa, starts=starts, innings=ip)
+
+
+# ---- the rest of a player's happiness (default.xbe 0x474BF0; FORMAT_NOTES "Player mood") -----------------------------
+# the four parts' weights by his f1B (0-3): individual, team, role, contract (0x636098), and the early-season ones
+# (0x6360D8): before his club's 15th game the weights slide from these to his row
+MOOD_WEIGHTS = ((0.3, 0.05, 0.3, 0.35), (0.3, 0.15, 0.3, 0.25), (0.25, 0.3, 0.25, 0.2), (0.25, 0.4, 0.2, 0.15))
+MOOD_EARLY = (0.2, 0.2, 0.2, 0.4)
+# the team part by his club's expectation (the team record's field 0x37, 0-7: 0 expected to win, 5 rebuilding) and its
+# winning percentage (over .600, .550, .500, .475, .425, .375, then the rest: 0x6360E8, 0x5AF10C)
+TEAM_WIN_MARKS = (0.6, 0.55, 0.5, 0.475, 0.425, 0.375, 0.0)
+TEAM_PART = ((12, 8, 4, 2, 0, 0, 0), (13, 11, 8, 4, 2, 0, 0), (14, 12, 10, 9, 6, 3, 0), (15, 14, 12, 10, 9, 6, 0),
+             (15, 14, 12, 10, 9, 9, 0), (15, 14, 13, 11, 9, 8, 0), (0, 0, 16, 12, 8, 4, 0), (0, 0, 18, 16, 12, 8, 4))
+# the contract part: f34 (his pay against what he asked: 0 at or under the least he'd take, 1 between, 2 what he
+# asked), f35 (the years: 0 fewer than he asked, 2 as many), f36 (the role he was promised against the one he'd
+# take: 2 the same, 3-4 bigger, 0-1 smaller): set when he signs (0x1B7F20)
+CONTRACT_PAY, CONTRACT_YEARS = (0, 9, 17, 0), (0, 2, 4, 0)
+CONTRACT_ROLE = (0, 1, 2, 3, 4, 0, 0, 0, 0, 8, 13, 18, 24, 0, 0, 0)
+
+
+def _tier(v, x, f):
+    """the game's grading of a number against what was expected of it (0x1D29C0): x expected (whole), h = f of it;
+    over x + h 24, over x + h/2 15, under x - 2h 0, at least x - h/2 12, else 9"""
+    h = int(x * f)
+    if v > x + h:
+        return 24
+    if v > x + int(h / 2):
+        return 15
+    if v < x - 2 * h:
+        return 0
+    return 12 if v >= x - int(h / 2) else 9
+
+
+def individual_part(pitcher, games, s, last=None, ratings=None, earned=None):
+    """The individual part, 0-24 (0x4741D0): a hitter's season against what his ratings say (home runs per hit by
+    his power 25%, his average by his contact 65%, steals per time on base by his speed 10%); a pitcher's against last season's, as
+    much of it as his club's games so far (a closer: saves 60%, strikeouts 20%, ERA 40%; a reliever: strikeouts 40%,
+    ERA 60%; the rest: wins 40%, strikeouts 20%, ERA 40%). ERA counts all or nothing: under last season's by less
+    than 15% (25% for a reliever), full marks. s and last: his big-league numbers (h, ab, hr, tb, bb, sb; w, so, sv,
+    er, outs); ratings: contact, power, speed (0-100, contact and power the average of the two hands)."""
+    if not pitcher:
+        r = ratings or {}
+        p, c, sp = r.get("power", 50) / 100, r.get("contact", 50) / 100, r.get("speed", 50) / 100
+        h_, ab, hr = s.get("h", 0), s.get("ab", 0), s.get("hr", 0)
+        t1 = _tier(hr, int((0.4586 * p - 0.1627) * h_), 0.1)
+        x = 0.28577 * c + 0.03953
+        avg = h_ / ab if ab else 0.0
+        t3 = 24 if avg > x * 1.04 else 15 if avg > x * 1.02 else 0 if avg < x * 0.92 else 12
+        opp = h_ - int((s.get("tb", 0) - h_) / 4) + s.get("bb", 0)
+        t4 = _tier(s.get("sb", 0), int((sp * sp * 0.25477 - 0.05553) * opp), 0.1)
+        return round(t1 * 0.25 + t3 * 0.65 + t4 * 0.1, 1)
+    last = last or {}
+    k = games / 162
+    def was(q, dflt):
+        v = int(last.get(q, 0) * k)
+        return v if v else dflt
+    def era(z):
+        return 27 * z.get("er", 0) / z["outs"] if z.get("outs") else 0.0
+    base = era(last) or 4.2
+    now = era(s)
+    if earned == 3:
+        return round(_tier(s.get("sv", 0), was("sv", 10), 0.3) * 0.6 + _tier(s.get("so", 0), was("so", 100), 0.1) * 0.2
+                     + (24 if now < base * 1.15 else 0) * 0.4, 1)
+    if earned == 4:
+        return round(_tier(s.get("so", 0), was("so", 100), 0.15) * 0.4 + (24 if now < base * 1.25 else 0) * 0.6, 1)
+    return round(_tier(s.get("w", 0), was("w", 10), 0.2) * 0.4 + _tier(s.get("so", 0), was("so", 100), 0.1) * 0.2
+                 + (24 if now < base * 1.15 else 0) * 0.4, 1)
+
+
+def team_part(games, pct, expectation, bonus=4):
+    """The team part, 0-25 (0x45F910): his club's winning percentage against what it's expected to do, plus a bonus
+    from a value the game keeps for the season (0, 2, 4, 6, 8 or 10; 8 for a minor leaguer; not found in the save:
+    4 taken). 13 before 15 games."""
+    if games < 15:
+        return 13
+    i = next((i for i, m in enumerate(TEAM_WIN_MARKS) if pct > m), 6)
+    return TEAM_PART[min(expectation, 7)][i] + bonus
+
+
+def contract_part(f34, f35, f36):
+    """The contract part, 0-25: his pay, years and promised role against what he asked for when he signed"""
+    return CONTRACT_PAY[f34 & 3] + CONTRACT_YEARS[f35 & 3] + CONTRACT_ROLE[f36 & 15]
+
+
+def happiness(kind, games, parts, played_enough=1.0, on_block=False):
+    """His happiness 0-100 from the four parts (individual, team, role, contract: each out of 25): weighted by his
+    kind (f1B, MOOD_WEIGHTS), the individual part as much as he's played (all of it from 4 games pitched or 50 plate
+    appearances at any level), the rest sliding in from MOOD_EARLY before 15 games; the role part also scales the
+    individual and team parts (half, to all of them at a full role score). On his club's trading block, 15 nearer 50.
+    dict(total, weights (each part's share), parts)"""
+    row = MOOD_WEIGHTS[kind & 3]
+    k = min(games, 15) / 15
+    w = [row[0] * min(1.0, played_enough)] + [row[i] * k + MOOD_EARLY[i] * (1 - k) for i in (1, 2, 3)]
+    ind, team, role, cont = parts
+    m = 0.5 + 0.5 * role / 25
+    got = ind * w[0] * m + team * w[1] * m + role * w[2] + cont * w[3]
+    most = 25 * sum(w)
+    total = 100 * got / most if most else 50.0
+    if on_block:
+        total += 15 if total < 50 else -15
+    total = max(0.0, min(100.0, total))
+    return dict(total=round(total), weights=[round(v / sum(w), 2) for v in w], parts=parts)
+
+
+PT_CUSTOM_HIT = ("playing_time_custom_1", "playing_time_custom_2", "playing_time_custom_3", "playing_time_custom_4")
+PT_CUSTOM_PIT = ("playing_time_custom_ace", "playing_time_custom_starter", "playing_time_custom_spot",
+                 "playing_time_custom_relief")
 
 
 def playing_time_marks(root):
-    """the Dynasty Adjustments' playing_time_hitters and playing_time_pitchers (percent of the game's marks; 100 when
-    unset), from the settings file beside the game"""
-    out = [100, 100]
+    """the Dynasty Adjustments' playing time, from the settings file beside the game: (hitters, pitchers) as
+    role_check takes them. 100 the game's own; hitters 1-3 a set of the Launcher's; 0 custom, then hitters' four
+    plate appearances a game (the settings keep hundredths) and pitchers' four marks by the 40th game (an Ace's
+    starts, a Starter's, a Spot Starter's, a reliever's innings)"""
+    cfg = {}
     try:
         with open(os.path.join(root, "mvp05-settings.toml"), encoding="utf-8") as f:
             for line in f:
-                m = re.match(r"\s*playing_time_(hitters|pitchers)\s*=\s*(\d+)", line)
+                m = re.match(r"\s*(playing_time_\w+)\s*=\s*(\d+)", line)
                 if m:
-                    out[m.group(1) == "pitchers"] = int(m.group(2))
+                    cfg[m.group(1)] = int(m.group(2))
     except (OSError, TypeError):
         pass
-    return tuple(out)
+    hit, pit = cfg.get("playing_time_hitters", 100), cfg.get("playing_time_pitchers", 100)
+    if hit == 0:
+        v = [cfg.get(k, 0) / 100 for k in PT_CUSTOM_HIT]
+        hit = tuple(v) if all(v) else 100
+    if pit == 0:
+        v = [cfg.get(k, 0) for k in PT_CUSTOM_PIT]
+        pit = tuple(v) if all(v) else 100
+    return hit, pit
 
 
 def status_name(code, pitcher):
@@ -1506,6 +1629,37 @@ def status_name(code, pitcher):
     return f"{STATUS_LEVELS[q] if q < len(STATUS_LEVELS) else '?'} {names[r]}"
 
 LINE_POS = ("P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH")
+
+
+def _pitch_now(x):
+    """{key: (starts, blown saves)} this season in the big leagues: tagged table 21, the season's pitching (12 bytes a
+    pitcher by his row in the 1800-entry key list; G bits 0-7, IP 8-16, thirds 17-18, W 19-24, L 25-31, R 32-39, ER
+    40-47, SV 48-54, blown saves 55-60, starts 64-69, checked against the history's lines of 324 big-league
+    pitchers; the game's pitching stats 0-9 in that order, R 5 ... starts 9). Table 18 is last season's alike."""
+    import dynasty05 as DY
+    with DY._in_lib():
+        import tablesconv as T
+    try:
+        tg = T.tags(x, T.TX)
+        for a in range(tg[16], tg[18] - 32, 4):
+            cap_, n = struct.unpack_from("<II", x, a)
+            if cap_ == 1800 and 0 < n <= 1800:
+                k, r1, r2 = struct.unpack_from("<III", x, a + 8)
+                if r1 == r2 and r1 < 1800:
+                    start = a + 8
+                    break
+        else:
+            return {}
+        out = {}
+        for i in range(1800):
+            k, r1, r2 = struct.unpack_from("<III", x, start + 12 * i)
+            if r1 == r2 and r1 < 1800 and k:
+                r = int.from_bytes(x[tg[21] + 4 + 12 * r1:tg[21] + 16 + 12 * r1], "little")
+                if r & 255:
+                    out[k] = ((r >> 64) & 63, (r >> 55) & 63)
+        return out
+    except (struct.error, IndexError, TypeError):
+        return {}
 
 
 def _club_state(x):

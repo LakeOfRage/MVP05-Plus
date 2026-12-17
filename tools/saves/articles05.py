@@ -2517,7 +2517,10 @@ def mood_articles(x, c):
             st = x.stats["pit" if pit else "bat"].get(k)
             if st is not None and st.team != t:
                 continue  # (traded this season: his numbers are split)
-            rc = N.role_check(status[k], pit, G, st or {}, k in rot, *marks)
+            line_ = dict(st or {})
+            if pit:  # (his starts and blown saves: the season table's)
+                line_["gs"], line_["bs"] = (x.save.get("pitch_now") or {}).get(k, (None, 0))
+            rc = N.role_check(status[k], pit, G, line_, k in rot, *marks)
             v = x.value(k)
             if rc["score"] > 0 or v < (0.4 if pit else 0.5):
                 continue  # (the game's worst cases only, and a player good enough to be a story)

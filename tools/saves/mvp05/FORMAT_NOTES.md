@@ -379,26 +379,47 @@ pitcher's league * 5 + (0 Ace, 1 Starter, 2 Spot Starter, 3 Closer, 4 Relief), l
 names are FEENG.LOC 0x3F47-0x3F4E, 0x4E3F; leagues 0x3FB7-0x3FB9, 0x5A1A). Checked against 86 of the 88 screens of the
 2007-07-31 Royals save (the 86th, Harvey, f32 Situational, the screen Everyday). An earlier pass missed it.
 
-Happiness (default.xbe; the debug lines DBGHAPPY1-7 at 0x23E8E8 name the parts): four parts, individual, team, role
-and contract, each out of 25, weighted by a blend of [0.2, 0.2, 0.2, 0.4] and one of four rows at 0x636098.
+Happiness (default.xbe 0x474BF0; the debug lines DBGHAPPY1-7 at 0x23E8E8 name the parts; news05.happiness has it
+all): four parts, individual, team, role and contract, each scored out of 25 (24 for the first and the role).
+- Weights: by the player's f1B (0-3), a row of 0x636098: individual, team, role, contract = 0.3/0.05/0.3/0.35,
+  0.3/0.15/0.3/0.25, 0.25/0.3/0.25/0.2, 0.25/0.4/0.2/0.15. Before his club's 15th game the team, role and contract
+  weights slide from 0.2/0.2/0.4 (0x6360DC) to his row. The individual weight is his row's times how much he's
+  played at any level this season, full from 4 games pitched or 50 plate appearances (0x45F780).
+- The role part scales the individual and team parts: times 0.5 + 0.5 x role / 25. The total is the weighted sum
+  over its most, made 0-100. On his club's trading block (the team block's three keys at +0x1D4, 0x448400) it moves
+  15 toward 50 (0x474EF2). Clamped 0-100.
 - Role (0x45FBA0): the status he expects (f32) against the one his playing time earns, on the same scale. Before 15
-  games, 13. A hitter's (0x45FA40) is from his plate appearances a team game: over 4.2 Indispensable, 3.5 Everyday,
-  2.65 Situational, 1.35 Backup; under that, a league down after 20 games. A pitcher's (0x45FAD0): in the rotation,
-  Ace if his starts keep up (1, 4, 8 ... 32 by each 20 games, 0x5AF174), else Starter; out of it, Starter, then Spot
-  Starter by starts (0x5AF17D, 0x5AF186), Closer at 0.2 a game of two finishing stats (7 and 8), then Relief by
-  appearances (0x5AF18F), and below. Earned Indispensable/Everyday or Ace/Starter: 24 whatever he expects; else
-  expected - earned: 2 or more 24, 1 18, 0 13, -1 8, -2 or less 0. The batting order doesn't count.
-- Team (0x45F910): the club's winning percentage in buckets (.600 .550 .500 .475 .425 .375, 0x6360E8) by his star
-  level (rows at 0x5AF10C).
-- Contract: from three fields of the player record set with his contract: f34 (0, 9 or 17 points: 0x5AF0FC), f35
-  (0, 2 or 4: 0x5AF100) and f36 (0-4, or 8, 13, 18, 24 for 9-12: 0x5AF0EC). Most players are 2, 2, 2 (23); the
-  screens' "vastly underpaid" (Webb) is 0, 0, 2 and "really unhappy" 0, 2, 0. f34 is 0 for most one-year deals.
-- Individual (0x4741D0): his own season's numbers (hitting or pitching rates against set marks) and his earned role.
-  Not worked out in full.
-- The total (0x474BF0): the four parts' weights are a blend, by a 0-15 value from the club (0x1ACF30 2), of the
-  default [0.2, 0.2, 0.2, 0.4] and the row of 0x636098 picked by his f1B (0-3). The role part also scales the
-  individual and team parts (0.5 + 0.5 x role / its most), and the sum is made 0-100.
+  games, 13. A hitter's (0x45FA40) is from his plate appearances a team game (the game's stat 11, AB + BB + SF):
+  over 4.2 Indispensable, 3.5 Everyday, 2.65 Situational, 1.35 Backup; under that, a league down after 20 games. A
+  pitcher's (0x45FAD0), by each 20 team games: in the rotation, Ace if his starts keep up (1, 4, 8 ... 32,
+  0x5AF174), else Starter; out of it, Starter, then Spot Starter by starts (0x5AF17D, 0x5AF186), Closer at 0.2 save
+  chances (saves + blown saves) a game, then Relief by innings (more than 0x5AF18F: 16 by the 40th game), and below.
+  Earned Indispensable/Everyday or Ace/Starter: 24 whatever he expects; else expected - earned: 2 or more 24, 1 18,
+  0 13, -1 8, -2 or less 0. The batting order doesn't count.
+- Individual (0x4741D0), graded by 0x1D29C0: x expected, h = f x; over x + h 24, over x + h/2 15, under x - 2h 0,
+  at least x - h/2 12, else 9. A hitter against his ratings (contact and power the average of the two hands, 0-1):
+  home runs against (0.4586 power - 0.1627) x hits, f 0.1, 25%; his average against 0.2858 contact + 0.0395 (f 0.04:
+  over 4% more 24, 2% 15, 8% less 0, else 12), 65%; steals against (0.2548 speed^2 - 0.0555) x (H - (TB - H) / 4 +
+  BB), f 0.1, 10%; RBI against last season's are graded too, weighted 0. A pitcher against last season's line
+  (the season table's mode 0) as much of it as his club's games / 162 (10 wins, 10 saves or 100 strikeouts when
+  it's 0; ERA 4.2): by the role his playing time earns, a Closer saves 60% (f 0.3), strikeouts 20% (f 0.1), ERA 40%;
+  Relief strikeouts 40% (f 0.15), ERA 60%; anyone else wins 40% (f 0.2), strikeouts 20% (f 0.1), ERA 40%. ERA is
+  all or nothing: under last season's by less than 15% (25% for Relief) 24, else 0 (the code negates the other marks
+  wrongly, so the middle grades never happen).
+- Team (0x45F910): before 15 games 13; else by the club's winning percentage (over .600, .550, .500, .475, .425,
+  .375, else: 0x6360E8) in the row of its expectation (the team record's field 0x37: word 3 bits 29-31, team table at
+  payload 0x1B3F, 0 expected to win ... 5 rebuilding; rows at 0x5AF10C), plus 0-10 from two bytes the game keeps for
+  the season ([[db+4]+0x200] and +0x201, set at 0x1D078E; 8 for a minor leaguer; not found in the save).
+- Contract: f34 + f35 + f36, set when he signs (0x1B7F20, from the deal, what he asked and the least he'd take):
+  f34 his pay (2 what he asked or more, 17 points; 1 between, 9; 0 at or under the least, 0), f35 the years (2 as
+  many as he asked, 4; 0 fewer, 0), f36 the promised role against the one he'd take (2 the same; each step bigger
+  +1, smaller -1, 0-4 points; 9-12 give 8-24 but aren't set there). Most players are 2, 2, 2 (23); the screens'
+  "vastly underpaid" (Webb) is 0, 0, 2.
 - In a contract talk (0x462C35) the role a player asks for is capped at his status while he's under contract.
+- This season's big-league pitching (tagged table 21; table 18 last season's alike): 12 bytes a pitcher by his row in
+  the 1800-entry key list: G bits 0-7, IP 8-16, thirds 17-18, W 19-24, L 25-31, R 32-39, ER 40-47, SV 48-54, blown
+  saves 55-60, starts 64-69 (checked against the history of 324 big-league pitchers: news05._pitch_now). The
+  history's word 3 past the saves is filler in this season's row.
 
 ## Fielding / Running ratings (the Edit Player screen)
 

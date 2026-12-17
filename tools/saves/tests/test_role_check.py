@@ -16,8 +16,9 @@ CASES = [
     ("Buck", 0, False, dict(ab=121, bb=2, sf=0), False, "really unhappy", 0),
     ("Berroa", 0, False, dict(ab=98, bb=1, sf=0), False, "very unhappy", 0),
     ("Long", 2, False, dict(ab=47, bb=0, sf=0), False, "not at all happy", 0),
-    ("Greinke", 1, True, dict(g=9, outs=165, sv=0), True, "happy", 24),
-    ("Affeldt", 3, True, dict(g=18, outs=54, sv=16), False, "somewhat unhappy", 13),
+    ("Greinke", 1, True, dict(g=9, outs=186, sv=0, gs=9), True, "happy", 24),
+    ("Affeldt", 3, True, dict(g=18, outs=48, sv=16, gs=0, bs=0), False, "somewhat unhappy", 13),
+    ("Frasor", 4, True, dict(g=9, outs=24, sv=0, gs=0, bs=0), False, "really unhappy", 0),
 ]
 bad = 0
 for name, code, pit, s, rot, screen, want in CASES:
@@ -26,6 +27,10 @@ for name, code, pit, s, rot, screen, want in CASES:
         bad += 1
         print(f"x {name}: {got}, want {want} (the screen: {screen})")
 assert N.role_check(0, False, 10, dict(ab=5), False)["score"] == 13  # (under 15 games: content)
+# the other parts: the contract fields as the screens had them (Webb "vastly underpaid": 0, 0, 2), the tiers
+assert N.contract_part(2, 2, 2) == 23 and N.contract_part(0, 0, 2) == 2
+assert [N._tier(v, 10, 0.3) for v in (14, 12, 10, 8, 3)] == [24, 15, 12, 9, 0]
+assert N.happiness(0, 41, (24, 25, 24, 25))["total"] >= 95 and N.happiness(0, 41, (0, 0, 0, 0))["total"] == 0
 for ab, choice, want in ((110, 2, 24), (110, 100, 8), (125, 1, 24), (125, 100, 8)):  # (the Dynasty Adjustments' choices)
     assert N.role_check(1, False, G, dict(ab=ab), False, hitters=choice)["score"] == want, (ab, choice)
 print("all good" if not bad else f"{bad} wrong")

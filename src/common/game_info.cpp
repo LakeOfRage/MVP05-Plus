@@ -32,8 +32,16 @@ const app::GameInfo app::kGame = {
                 {"season_games", nullptr, &tools::g_season_games},  // the schedule's length, used if schedule.big can't be counted
                 {"pitcher_recovery", nullptr, &tools::g_pitcher_recovery},  // % of the game's daily stamina recovery
                 {"injury_length", nullptr, &tools::g_injury_length},  // % of the game's injury lengths
-                {"playing_time_hitters", nullptr, &tools::g_playing_time_hitters},  // the plate appearances a role asks: 100 the game's, 1-3 the Launcher's choices
-                {"playing_time_pitchers", nullptr, &tools::g_playing_time_pitchers},  // % of the starts and games a role asks
+                {"playing_time_hitters", nullptr, &tools::g_playing_time_hitters},  // the plate appearances a role asks: 100 the game's, 1-3 the Launcher's sets, 0 custom
+                {"playing_time_pitchers", nullptr, &tools::g_playing_time_pitchers},  // % of the starts and innings a role asks (0 custom)
+                {"playing_time_custom_1", nullptr, &tools::g_pt_custom[0]},  // custom playing time (Dynasty Adjustments)
+                {"playing_time_custom_2", nullptr, &tools::g_pt_custom[1]},
+                {"playing_time_custom_3", nullptr, &tools::g_pt_custom[2]},
+                {"playing_time_custom_4", nullptr, &tools::g_pt_custom[3]},
+                {"playing_time_custom_ace", nullptr, &tools::g_pt_custom[4]},
+                {"playing_time_custom_starter", nullptr, &tools::g_pt_custom[5]},
+                {"playing_time_custom_spot", nullptr, &tools::g_pt_custom[6]},
+                {"playing_time_custom_relief", nullptr, &tools::g_pt_custom[7]},
                 {"memory_mb", nullptr, &tools::g_memory_mb},  // the Xbox's RAM: 64 or 128 MB
                 {"player_full_detail", &tools::g_player_full_detail, nullptr},  // every player's most detailed model
                 {"daylight_parks", &tools::g_daylight_parks, nullptr},  // day lighting and sky at the dusk-lit parks

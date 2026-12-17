@@ -2252,14 +2252,16 @@ TWEAKS = {
          {"MVP 05 Default: 4.2 / 3.5 / 2.65 / 1.35": 100,
           "Rounded down: 4.0 / 3.0 / 2.0 / 1.0": 1,
           "Bench friendly: 3.5 / 2.5 / 1.5 / 0.5": 2,
-          "Strict: 4.4 / 3.8 / 3.0 / 1.5": 3}),
+          "Strict: 4.4 / 3.8 / 3.0 / 1.5": 3,
+          "Custom...": 0}),
         ("playing_time_pitchers", "Pitchers' playing time",
          "What a pitcher needs by his club's 40th game (about as much again for every 40 after): starts for a starter "
-         "in the rotation to count as an Ace, games for a reliever to count as Relief.",
-         {"Much easier: Ace 4 starts, reliever 9 games": 50,
-          "Easier: Ace 6 starts, reliever 13 games": 75,
-          "MVP 05 Default: Ace 8 starts, reliever 17 games": 100,
-          "Harder: Ace 10 starts, reliever 21 games": 125}),
+         "in the rotation to count as an Ace, innings for a reliever to count as Relief.",
+         {"Much easier: Ace 4 starts, reliever 9 innings": 50,
+          "Easier: Ace 6 starts, reliever 13 innings": 75,
+          "MVP 05 Default: Ace 8 starts, reliever 17 innings": 100,
+          "Harder: Ace 10 starts, reliever 21 innings": 125,
+          "Custom...": 0}),
         ("dev_speed", "Player development",
          "The chance a player's ratings go up in the off-season, by his age and star level. By default, a "
          "25-year-old 3-star has a 60% chance, and 3-stars and better always go up until 23.",
@@ -2329,12 +2331,14 @@ def default_choice(choices):
     return next((v for k, v in choices.items() if k.startswith("MVP 05 Default")), list(choices.values())[0])
 
 
-def tweak_controls(parent, items, saved, tk, ttk, row=0, width=58, about=None, on_change=None):
+def tweak_controls(parent, items, saved, tk, ttk, row=0, width=58, about=None, on_change=None, custom=None):
     """The controls for a list of TWEAKS items, from row on in parent's grid: checkboxes, or a title, an
     explanation and a dropdown. With about (a function taking a title and a text), a dropdown is one row, its title
     beside it, and its explanation goes to about when the pointer or the keyboard is on it. Returns (values, load,
     next row): values() gives {key: value} to save, load(saved) sets them again from the settings. on_change() is
-    called when the person changes one (not when load sets them), to save it there and then."""
+    called when the person changes one (not when load sets them), to save it there and then. custom: {key: (label
+    (key, saved) -> the name of its 0 choice, open(key) -> a window to set it)}: picking that choice opens it."""
+    custom = custom or {}
     controls = []  # (key, var, choices or None)
     loading = [False]
 
@@ -2354,6 +2358,9 @@ def tweak_controls(parent, items, saved, tk, ttk, row=0, width=58, about=None, o
                     w.bind(event, lambda _, title=title, text=text: about(title, text), add="+")
             r += 1
             controls.append((key, var, (dict(choices), box)))
+            if key in custom:
+                box.bind("<<ComboboxSelected>>", lambda _, key=key, var=var, ch=controls[-1][2][0]:
+                         ch.get(var.get()) == 0 and custom[key][1](key), add="+")
             continue
         if choices is None:
             var = tk.BooleanVar()
@@ -2374,7 +2381,11 @@ def tweak_controls(parent, items, saved, tk, ttk, row=0, width=58, about=None, o
     for _, var, _c in controls:
         var.trace_add("write", changed)
 
+    saved_now = dict(saved)
+
     def load(saved):
+        saved_now.clear()
+        saved_now.update(saved)
         loading[0] = True
         try:
             _load(saved)
@@ -2387,6 +2398,10 @@ def tweak_controls(parent, items, saved, tk, ttk, row=0, width=58, about=None, o
                 var.set(saved.get(key, CHECK_DEFAULTS.get(key, False)) is True)
                 continue
             choices, box = c
+            if key in custom:  # (its custom choice named for what's set)
+                for n_ in [n_ for n_, x in choices.items() if x == 0]:
+                    del choices[n_]
+                choices[custom[key][0](key, saved)] = 0
             first = default_choice(choices)
             v = saved.get(key, first)
             v = v if isinstance(v, int) and not isinstance(v, bool) else first
@@ -2398,8 +2413,12 @@ def tweak_controls(parent, items, saved, tk, ttk, row=0, width=58, about=None, o
             var.set(name)
 
     def values():
-        return {key: (var.get() if c is None else c[0].get(var.get(), default_choice(c[0])))
-                for key, var, c in controls}
+        out = {key: (var.get() if c is None else c[0].get(var.get(), default_choice(c[0])))
+               for key, var, c in controls}
+        for key in custom:  # (custom is saved by its window, with its numbers: not by picking it)
+            if out.get(key) == 0 and saved_now.get(key) != 0:
+                out.pop(key)
+        return out
 
     load(saved)
     return values, load, r
@@ -2450,8 +2469,25 @@ def adjustments_tool(group, heading, about):
             what.configure(text=title or "")
             why.configure(text=text or "Point at a setting to see what it does and what the game does by default.")
 
+        def custom_label(key, saved):
+            """ "Custom: 4.0 / 3.0 / 2.0 / 1.0", once set"""
+            import news05 as N_
+            if key == "playing_time_hitters":
+                v = [saved.get(k) for k in N_.PT_CUSTOM_HIT]
+                return "Custom: " + " / ".join(f"{x / 100:.2f}"[:-1] if x % 10 == 0 else f"{x / 100:.2f}"
+                                               for x in v) if all(v) else "Custom..."
+            v = [saved.get(k) for k in N_.PT_CUSTOM_PIT]
+            return f"Custom: Ace {v[0]} starts, reliever {v[3] + 1} innings" if all(v) else "Custom..."
+
+        def custom_open(key):
+            playing_time_window(frm, root, tk, ttk, key, lambda: (load(ST.read(root)), note.configure(
+                text="Saved. Restart the game if it's running.", foreground="#1a7f37")),
+                lambda: load(ST.read(root)))
+
         values, load, _ = tweak_controls(rows, TWEAKS[group], ST.read(root), tk, ttk, width=56, about=explain,
-                                         on_change=lambda: write_settings(root, values(), note))
+                                         on_change=lambda: write_settings(root, values(), note),
+                                         custom={k: (custom_label, custom_open)
+                                                 for k in ("playing_time_hitters", "playing_time_pitchers")})
         explain()
 
         def defaults():
@@ -2461,6 +2497,74 @@ def adjustments_tool(group, heading, about):
         default_b.configure(command=defaults)
         return lambda: (load(ST.read(root)), note.configure(text=""), explain())
     return build
+
+
+def playing_time_window(parent, root, tk, ttk, key, saved_cb, cancel_cb):
+    """Dynasty Adjustments' custom playing time: a hitter's four plate appearances a game, or a pitcher's four marks by
+    his club's 40th game. Saved with the choice set to custom (0); news05.playing_time_marks and the game read them."""
+    import settings as ST
+    import news05 as N_
+    hit = key == "playing_time_hitters"
+    w = tk.Toplevel(parent.winfo_toplevel())
+    w.title("Hitters' playing time" if hit else "Pitchers' playing time")
+    w.transient(parent.winfo_toplevel())
+    w.resizable(False, False)
+    f = ttk.Frame(w, padding=14)
+    f.pack(fill="both", expand=True)
+    cfg = ST.read(root)
+    if hit:
+        keys, names = N_.PT_CUSTOM_HIT, ("Indispensable", "Everyday", "Situational", "Backup")
+        now = [cfg.get(k, round(d * 100)) / 100 for k, d in zip(keys, N_.PA_MARKS)]
+        about = ("Plate appearances a team game a hitter needs to count as each. The game's own: 4.2, 3.5, 2.65 and "
+                 "1.35. A regular gets about 4.2.")
+        rng, step, fmt = (0.0, 6.0), 0.05, "%.2f"
+    else:
+        keys = N_.PT_CUSTOM_PIT
+        names = ("Ace: starts in the rotation", "Starter: starts out of it", "Spot Starter: starts",
+                 "Relief: more innings than")
+        now = [cfg.get(k, t[2]) for k, t in zip(keys, N_.PT_MARKS)]
+        about = ("What a pitcher needs by his club's 40th game, and about as much again for every 40 after. The "
+                 "game's own: 8, 7 and 3 starts, and more than 16 innings.")
+        rng, step, fmt = (1, 60), 1, "%.0f"
+    ttk.Label(f, text=about, wraplength=360, justify="left", foreground="#555").grid(row=0, column=0, columnspan=2,
+                                                                                    sticky="w", pady=(0, 8))
+    vars_ = []
+    for i, (n, v) in enumerate(zip(names, now)):
+        ttk.Label(f, text=n).grid(row=i + 1, column=0, sticky="w", pady=2)
+        var = tk.StringVar(value=fmt % v)
+        ttk.Spinbox(f, textvariable=var, from_=rng[0], to=rng[1], increment=step, format=fmt, width=7).grid(
+            row=i + 1, column=1, sticky="w", padx=(12, 0))
+        vars_.append(var)
+    msg = ttk.Label(f, text="", foreground="#a33", wraplength=360)
+    msg.grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
+
+    def save():
+        try:
+            vals = [float(v.get()) for v in vars_]
+        except ValueError:
+            return msg.configure(text="Give each as a number.")
+        if any(not rng[0] < x <= rng[1] for x in vals):
+            return msg.configure(text=f"Each is more than {rng[0]:g} and at most {rng[1]:g}.")
+        if hit and vals != sorted(vals, reverse=True):
+            return msg.configure(text="Each should be less than the one above it.")
+        changes = {key: 0}
+        changes.update({k: (round(x * 100) if hit else int(round(x))) for k, x in zip(keys, vals)})
+        try:
+            ST.write(root, changes)
+        except OSError as e:
+            return msg.configure(text=f"Couldn't save: {e}")
+        w.destroy()
+        saved_cb()
+
+    def cancel():
+        w.destroy()
+        cancel_cb()
+    bar = ttk.Frame(f)
+    bar.grid(row=7, column=0, columnspan=2, sticky="e", pady=(10, 0))
+    ttk.Button(bar, text="Cancel", command=cancel).pack(side="right")
+    ttk.Button(bar, text="Save", command=save).pack(side="right", padx=(0, 6))
+    w.protocol("WM_DELETE_WINDOW", cancel)
+    w.grab_set()
 
 
 def tweaks_window(parent, root, tk, ttk, group="Graphics", saved=None):
@@ -5183,16 +5287,19 @@ def save_editor_tool(frm, root, tk, ttk):
     def playing_time_line(e, k):
         """ "Playing time: an Everyday player's (3.8 plate appearances a game). He's happy with his role." """
         try:
-            import settings as ST_
-            cfg = ST_.read(root)
-            r = e.playing_time(k, cfg.get("playing_time_hitters", 100), cfg.get("playing_time_pitchers", 100))
+            import news05 as N_
+            r = e.playing_time(k, *N_.playing_time_marks(root))
         except Exception:
             r = None
         if not r:
             return "Playing time: checked for big-leaguers in a dynasty."
         if r["early"]:
             return f"Playing time: too early to judge ({r['games']} games). He's content with his role."
-        return f"Playing time: {r['earned']} ({r['use']}). He's {r['feel']} with his role."
+        p_ = r["parts"]
+        return (f"Playing time: {r['earned']} ({r['use']}). He's {r['feel']} with his role.\n"
+                f"Happiness: about {r['happy']} of 100 (his own play {p_['individual']:.0f} of 24, the team "
+                f"{p_['team']} of 25, his role {p_['role']} of 24, his contract {p_['contract']} of 25)."
+                + (" Being on the trading block pulls him 15 toward 50." if r["on_block"] else ""))
 
     def money_update(*_):
         if st.get("ck") is None or "ce" not in st:

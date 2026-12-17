@@ -151,6 +151,7 @@ DETAILS += [(n, t, "rec", b, w, "n") for n, t, b, w in (
 DETAIL = {d[0]: d for d in DETAILS}
 SPRAY = (("lf", "cf", "rf"), ("hr", "fly", "ld", "gb"))
 LINE_POS = ("P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH")
+TEAMS_AT = 0x1B3F  # (the team table: 126 x 60 bytes, the club's index; word 3 bits 29-31 its expectation)
 LEVELS, STATUS_HIT, STATUS_PIT = N.STATUS_LEVELS, N.STATUS_HIT, N.STATUS_PIT  # (the status: news05.role_check)
 LINEUPS = ("vs RHP with DH", "vs RHP without DH", "vs LHP with DH", "vs LHP without DH")
 ROLES = ("SP", "LR", "MR", "SU", "CP")
@@ -1246,42 +1247,68 @@ class Editor:
         self.changed.append(f"{self.name(k)}: status {level} {role}")
 
     def playing_time(self, k, hitters=100, pitchers=100):
-        """how the game scores his role (N.role_check): the role his playing time earns against the one he expects.
-        hitters/pitchers: the Dynasty Adjustments' choices (N.role_check). dict(games, expected, earned ("an Everyday
-        player's"), use (his numbers, in words), score 0-24, feel, rough (a pitcher's starts are estimated), early
-        (under 15 games)); None outside a big-league club or a season"""
+        """how the game sees him (N.role_check, N.happiness): the role his playing time earns against the one he
+        expects, and his happiness's four parts. hitters/pitchers: the Dynasty Adjustments' choices. dict(games,
+        expected, earned ("an Everyday player's"), use (his numbers, in words), score 0-24, feel, early (under 15
+        games), happy (0-100), parts {individual, team, role, contract}, shares (each part's weight), on_block);
+        None outside a big-league club or a season"""
         club = self.save["placed"].get(k)
         rec = (self.save.get("records") or {}).get(club)
         if self.rosters or club is None or rec is None:
             return None
         games = sum(rec)
         st = self.status(k)
-        names = STATUS_PIT if st["pitcher"] else STATUS_HIT
+        pit = st["pitcher"]
+        names = STATUS_PIT if pit else STATUS_HIT
         year = max((r["year"] for rs in self.save["history"].values() for r in rs), default=0)
-        s = collections.Counter()
+        now, last, anywhere = collections.Counter(), collections.Counter(), collections.Counter()
         for r in self.save["history"].get(k, []):
-            if r["year"] == year and r["batter"] != st["pitcher"]:
-                s.update(r["stats"])
-        rot = st["pitcher"] and k in self.lineups(club)["roles"]["SP"]
-        c = N.role_check(st["code"], st["pitcher"], games, s, rot, hitters, pitchers)
+            if r["batter"] == pit:
+                continue
+            if r["year"] == year:
+                anywhere.update(r["stats"])
+            if r["team"] < 30:  # (the big leagues: the game's own lines for these)
+                (now if r["year"] == year else last if r["year"] == year - 1 else collections.Counter()).update(
+                    r["stats"])
+        gs, bs = (self.save.get("pitch_now") or {}).get(k, (None, 0))
+        if pit:
+            now["gs"], now["bs"] = gs, bs
+        rot = pit and k in self.lineups(club)["roles"]["SP"]
+        c = N.role_check(st["code"], pit, games, now, rot, hitters, pitchers)
         e_ = c["earned"]
-        if not st["pitcher"]:
+        if not pit:
             use = f"{c['pa']:.1f} plate appearances a game"
         elif e_ <= 2:
-            use = f"about {c['starts']} start{'s' if c['starts'] != 1 else ''} in {games} games"
+            use = f"{c['starts']} start{'s' if c['starts'] != 1 else ''} in {games} games"
         elif e_ == 3:
-            use = f"{s['sv']} save{'s' if s['sv'] != 1 else ''} in {games} games"
+            ch = now["sv"] + now["bs"]
+            use = f"{ch} save chance{'s' if ch != 1 else ''} in {games} games"
         else:
-            use = f"pitched in {s['g']} of {games} games"
+            use = f"{c['innings']} inning{'s' if c['innings'] != 1 else ''} in {games} games"
         score = c["score"]
         feel = "happy" if score >= 18 else "content" if score == 13 else "unhappy" if score == 8 else "very unhappy"
         # whose playing time it is: "an Everyday player's", "an Ace's", "less than a Backup's"
         whose = dict(Indispensable="an Indispensable player's", Everyday="an Everyday player's",
                      Situational="a Situational player's", Backup="a Backup's", Ace="an Ace's", Starter="a Starter's",
                      **{"Spot Starter": "a Spot Starter's"}, Closer="a Closer's", Relief="a Relief pitcher's")
+        # the other parts
+        f = _fields(_record(self.x, self._row(k))[1])
+        r_ = self.ratings(k)
+        ratings = dict(contact=(r_["contact_l"] + r_["contact_r"]) / 2, power=(r_["power_l"] + r_["power_r"]) / 2,
+                       speed=r_["speed"])
+        ind = N.individual_part(pit, games, now, last, ratings, e_)
+        w, l_ = rec
+        expect = (struct.unpack_from("<I", self.x, TEAMS_AT + 60 * club + 12)[0] >> 29) & 7 if club < 30 else 0
+        team = N.team_part(games, w / (w + l_) if w + l_ else 0.0, expect)
+        cont = N.contract_part(f["f34"], f["f35"], f["f36"])
+        played = (anywhere["g"] / 4) if pit else (anywhere["ab"] + anywhere["bb"] + anywhere["sf"]) / 50
+        block = k in ((self.save.get("blocks") or {}).get(club) or [])
+        h = N.happiness(f["f1B"], games, (ind, team, score, cont), played, block)
         return dict(games=games, expected=f"{st['level']} {st['role']}",
                     earned=whose[names[e_]] if e_ < len(names) else "less than " + whose[names[-1]], use=use,
-                    score=score, feel=feel, rough=st["pitcher"], early=games < 15)
+                    score=score, feel=feel, early=games < 15, happy=h["total"],
+                    parts=dict(individual=ind, team=team, role=score, contract=cont), shares=h["weights"],
+                    on_block=block)
 
     def heal(self, k):
         self.set_injury_days(k, 0)
