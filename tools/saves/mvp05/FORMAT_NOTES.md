@@ -482,7 +482,7 @@ all): four parts, individual, team, role and contract, each scored out of 25 (24
   no more than 0.1 over the best it gets. `news05.trade_value`, `cpu_takes_trade`; the Save Editor's Trade tab.
   The dynasty options by their storage at [db+4]: 0x1DC CPU Initiated Trades, 0x1E0 Fair Trades, 0x1E4 Budgets,
   0x1EC Financial Advisor, 0x1F0 Rained Out Games, 0x1F4 Energy Level Effect, 0x1F8 Team Chemistry Effect (the
-  options menu's order at 0x4F30C0, 0x1E0 and 0x1E4 from their uses here).
+  options menu's order at 0x4F30C0: 0x1E0, 0x1E4 and 0x1F8 seen in their uses, the rest by that order).
 - EA's debug menu (strings at 0x5BB2CC on) also fakes the owner mode's owner rating, payroll, fan happiness and the
   attendance of each part of the park (luxury boxes, outfield, field, upper and lower deck); those formulas aren't
   worked out yet.
