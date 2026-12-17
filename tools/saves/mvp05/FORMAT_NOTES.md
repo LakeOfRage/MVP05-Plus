@@ -547,6 +547,8 @@ all): four parts, individual, team, role and contract, each scored out of 25 (24
   2,016 lineups they aren't the 0-7 pattern), and its three ints at +36 are positions from its batting order, not
   slots. A trade that moves the save's end (a farm team's unassigned pitcher given a role) read back the same in the
   Save Editor, League News and every player's ratings, and went to a GameCube owner mode and back.
+  Roster saves end the same way (one stream end marker, its u32 its own offset + 4, then about 1,100 bytes of
+  the filler), so the same trades work there.
   The dynasty options by their storage at [db+4]: 0x1DC CPU Initiated Trades, 0x1E0 Fair Trades, 0x1E4 Budgets,
   0x1EC Financial Advisor, 0x1F0 Rained Out Games, 0x1F4 Energy Level Effect, 0x1F8 Team Chemistry Effect (the
   options menu's order at 0x4F30C0: 0x1E0, 0x1E4 and 0x1F8 seen in their uses, the rest by that order).

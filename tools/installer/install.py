@@ -5582,7 +5582,7 @@ def save_editor_tool(frm, root, tk, ttk):
     ttk.Label(xf, foreground="#666", wraplength=560, justify="left", text=(
         "Up to three players a side, the same number each way, from any level. Each takes the roster spot of one "
         "going the other way, so a prospect and a big-leaguer swap levels. Staffs and lineups refill when hitters "
-        "go for pitchers (roster saves: hitters for hitters only).")).grid(
+        "go for pitchers.")).grid(
         row=1, column=0, columnspan=2, sticky="w", pady=(6, 0))
     xjudge = ttk.Label(xf, text="", foreground="#555", wraplength=560, justify="left")
     xjudge.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))

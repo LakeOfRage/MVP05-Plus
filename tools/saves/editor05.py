@@ -903,8 +903,6 @@ class Editor:
         if len(keys_a) != len(keys_b):
             raise EditError("both sides have to send the same number of players (each takes the other's roster "
                             "spot)")
-        if mixed and self.rosters:
-            raise EditError("in a roster save hitters go for hitters and pitchers for pitchers")
         pairs = self._pairs(keys_a, keys_b, where)
         if mixed:
             err = self._mix_problem(pairs, where, self._block_counts({where[k] for k in keys_a + keys_b}))
@@ -1519,7 +1517,7 @@ class Editor:
     def find_trades(self, you, them, give=(), want=(), db=None, pool="any", limit=8):
         """Trades club them (the CPU) would take (cpu_view) that start from the players you'd give (give, from club
         you's organization) and the ones you want (want, from them's), filled in with others, three a side at most
-        and the same number each way (in a roster save hitters for hitters and pitchers for pitchers). pool: "any",
+        and the same number each way. pool: "any",
         "mlb" (only big-leaguers added) or "prospects" (only farm players added). The best for you first: the most
         on-field value (the players' 0-1 values) gained, then the fewest players: [dict(give, want, gain, loss
         (their trade worths), net (the values you gain))]"""
@@ -1541,66 +1539,36 @@ class Editor:
         cB = {k: self.worth(k, tb) for side in cand.values() for ks in side.values() for k in ks}
         cB.update({k: self.worth(k, tb) for k in give + want})
         q = {k: self._trade_facts(k)[0] for k in cB}  # (his 0-1 value: what he's worth on the field)
-        need = lambda ks, t: sum(1 for k in ks if pit(k) == t)
-        hmin, pmin = max(need(give, False), need(want, False)), max(need(give, True), need(want, True))
-        if len(give) > 3 or len(want) > 3 or (self.rosters and hmin + pmin > 3):
-            raise EditError("that's more than three players a side" + (
-                " once hitters match hitters and pitchers pitchers" if self.rosters else ""))
-
-        def fills(side, base, h, p, key):
-            """the ways to fill a side to h hitters and p pitchers, the most promising first (at most 150)"""
-            nh, np_ = h - need(base, False), p - need(base, True)
-            hs = sorted(cand[side][False], key=key)[:30]
-            ps = sorted(cand[side][True], key=key)[:30]
-            out = [tuple(base) + x + y for x in itertools.combinations(hs, nh)
-                   for y in itertools.combinations(ps, np_)]
-            out.sort(key=lambda ks: sum(key(k) for k in ks))
-            return out[:150]
+        if len(give) > 3 or len(want) > 3:
+            raise EditError("that's more than three players a side")
         found = {}
-        if not self.rosters:  # (any mix of hitters and pitchers, as the game's own trades: each roster kept whole)
-            where = {**oa, **ob}
-            counts = self._block_counts(set(where.values()))
-            pos_ = {k: self.positions(k)[0] for k in where}
-            posf = pos_.__getitem__
-            pit = lambda k: pos_[k] in PITCHER
-            every = {side: cand[side][False] + cand[side][True] for side in cand}
+        # (any mix of hitters and pitchers, as the game's own trades: each roster kept whole)
+        where = {**oa, **ob}
+        counts = self._block_counts(set(where.values()))
+        pos_ = {k: self.positions(k)[0] for k in where}
+        posf = pos_.__getitem__
+        pit = lambda k: pos_[k] in PITCHER
+        every = {side: cand[side][False] + cand[side][True] for side in cand}
 
-            def fills_any(side, base, n, key):
-                ks = sorted(every[side], key=key)[:36]
-                out = [tuple(base) + x for x in itertools.combinations(ks, n - len(base))]
-                out.sort(key=lambda t: sum(key(k) for k in t))
-                return out[:150]
-            for n in range(max(len(give), len(want), 1), 4):
-                gs = [(G, sum(cB[k] for k in G), max(cB[k] for k in G), sum(q[k] for k in G))
-                      for G in fills_any("give", give, n, lambda k: q[k] - cB[k])]
-                ws = [(W, sum(cB[k] - (0.05 if k in block else 0) for k in W), max(cB[k] for k in W),
-                       sum(q[k] for k in W)) for W in fills_any("want", want, n, lambda k: cB[k] - q[k])]
-                for G, gain, best_in, qg in gs:
-                    for W, loss, best_out, qw in ws:
-                        if gain - loss <= -0.03 or (n > 1 and best_out > best_in + 0.1):
-                            continue
-                        if sum(map(pit, G)) != sum(map(pit, W)) and \
-                                self._mix_problem(self._pairs(list(G), list(W), where, posf), where, counts, posf):
-                            continue
-                        found[(frozenset(G), frozenset(W))] = dict(give=list(G), want=list(W), gain=gain,
-                                                                   loss=loss, net=qw - qg)
-            hmin = 4  # (the even search below is for roster saves)
-        for h in range(hmin, 4):
-            for p in range(pmin, 4 - h):
-                if h + p == 0:
-                    continue
-                # (to give: players the CPU rates above their play first, young and cheap; to get: the reverse)
-                gs = [(G, sum(cB[k] for k in G), max(cB[k] for k in G), sum(q[k] for k in G))
-                      for G in fills("give", give, h, p, lambda k: q[k] - cB[k])]
-                ws = [(W, sum(cB[k] - (0.05 if k in block else 0) for k in W), max(cB[k] for k in W),
-                       sum(q[k] for k in W)) for W in fills("want", want, h, p, lambda k: cB[k] - q[k])]
-                several = h + p > 1
-                for G, gain, best_in, qg in gs:
-                    for W, loss, best_out, qw in ws:
-                        if gain - loss <= -0.03 or (several and best_out > best_in + 0.1):
-                            continue
-                        found[(frozenset(G), frozenset(W))] = dict(give=list(G), want=list(W), gain=gain,
-                                                                   loss=loss, net=qw - qg)
+        def fills_any(side, base, n, key):
+            ks = sorted(every[side], key=key)[:36]
+            out = [tuple(base) + x for x in itertools.combinations(ks, n - len(base))]
+            out.sort(key=lambda t: sum(key(k) for k in t))
+            return out[:150]
+        for n in range(max(len(give), len(want), 1), 4):
+            gs = [(G, sum(cB[k] for k in G), max(cB[k] for k in G), sum(q[k] for k in G))
+                  for G in fills_any("give", give, n, lambda k: q[k] - cB[k])]
+            ws = [(W, sum(cB[k] - (0.05 if k in block else 0) for k in W), max(cB[k] for k in W),
+                   sum(q[k] for k in W)) for W in fills_any("want", want, n, lambda k: cB[k] - q[k])]
+            for G, gain, best_in, qg in gs:
+                for W, loss, best_out, qw in ws:
+                    if gain - loss <= -0.03 or (n > 1 and best_out > best_in + 0.1):
+                        continue
+                    if sum(map(pit, G)) != sum(map(pit, W)) and \
+                            self._mix_problem(self._pairs(list(G), list(W), where, posf), where, counts, posf):
+                        continue
+                    found[(frozenset(G), frozenset(W))] = dict(give=list(G), want=list(W), gain=gain,
+                                                               loss=loss, net=qw - qg)
         res = sorted(found.values(), key=lambda t: (-t["net"], len(t["give"])))
         out, seen = [], {}
         for t in res:  # (a little variety: the same added player in at most two of the options shown)
