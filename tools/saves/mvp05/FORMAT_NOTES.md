@@ -436,14 +436,24 @@ all): four parts, individual, team, role and contract, each scored out of 25 (24
   0.55 for a pitcher, 0.27 for C/1B/2B/3B/SS, 0.41 for the rest. The least he'll take is the asking price less
   (0-3 at random + 0/2/4/7 by his f1B) percent: a contract-first player gives up the least, a team-first one up to 10%.
   Under contract and not a free agent, neither is under his pay now. Rounded to the salary steps, capped at step
-  0x2143. The price (0x44BB80) is in the same salary steps, from his value v (0-1, 0x1BFC20): pitchers (position
-  codes 0 and 10) e^(8.5 - 0.0000055 x d^2) with d = 1200 x (1.1 - v); C/1B/2B/3B/SS (1-5) e^(9.5 - 0.41 x sqrt(d))
-  and the rest e^(9 - 0.1475 x sqrt(d)), both with d = 1200 x (0.95 - v); d is kept to 0-1200, the price to 0-8515.
-  So an infielder's price drops much faster than an outfielder's as his value falls, and a pitcher's barely moves
-  until his value is well down. The value is an overall from 0x19B400: each rating read through 0x1AC7B0/0x1AC730
-  as (rating - the league's lowest) / (highest - lowest), 0-1, then weighted by position (its case table at
-  0x19B6D4; weights 0.15-0.4 in .rdata 0x58E254-0x58EB88) plus 0.025 x (star level + 1), capped at 1. Not worked
-  out rating by rating yet.
+  0x2143. The units: 100 + 33 x the salary step (f18), so 100 is $100K and 8515 (0x2143) step 255, $25.6M; his pay
+  now is 33 x f18 + 100, and the ask and the least go back to steps by (units - 100) / 33, cut down. The price
+  (0x44BB80) from his value v (0-1, 0x1BFC20): pitchers (position codes 0 and 10) e^(8.5 - 0.0000055 x d^2) with
+  d = 1200 x (1.1 - v); C/1B/2B/3B/SS (1-5) e^(9.5 - 0.1837 x sqrt(d)) and the rest e^(9 - 0.1475 x sqrt(d)), both
+  with d = 1200 x (0.95 - v); d kept to 0-1200, the price to 0-8515. An infielder's price drops faster than an
+  outfielder's as his value falls; a pitcher's barely moves until his value is well down.
+  The value (0x19B400, its inputs gathered by 0x1BFC20): each rating as a share of its top (the tables' own tops,
+  0x19F790/0x1A1580/0x1A2C50: 100 for contact, power, speed, stamina and control, 101 for fastball velocity, 15
+  for the 0-15 ones; bottoms all 0), plus 0.025 x (star level + 1), capped at 1. Contact and power count right-handed
+  pitching twice: (2 x vs RHP + vs LHP) / 3. By position (case table 0x19B6E8):
+    C: contact 0.25, power 0.3, arm + accuracy 0.15 each.
+    1B, LF, DH: contact 0.4, power 0.45.
+    2B, SS, CF, IF, OF, UTIL: contact 0.3, power 0.2, fielding + accuracy 0.1 each, speed 0.15.
+    3B, RF: contact 0.3, power 0.3, fielding 0.1, arm 0.15.
+    SP: fastball (control + velocity) / 2 x 0.25, stamina 0.3, other pitches 0.3.
+    RP: fastball 0.3, other pitches 0.35, stamina 0.2.
+  "Other pitches" is the average of (movement + control) / 2 over pitches 2-5, stopping at the first empty one.
+  Velocity and the other pitches' speed don't count. `news05.contract_value`, `contract_price`, `contract_ask`.
   The years from contract.csv's table by age and star level (0x636294-0x63629C), and the role he asks for and
   the least he'll take from 0x462550 (by star, age and the club's field 0x36), capped at his status while he's
   signed (0x462C35).

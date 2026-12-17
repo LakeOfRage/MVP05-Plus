@@ -1280,6 +1280,32 @@ class Editor:
         self.changed.append(f"{self.name(k)}: happy with his deal" if (pay, years, role) == (2, 2, 2) else
                             f"{self.name(k)}: how he feels about his deal set")
 
+    def asking(self, k):
+        """what he'd ask for if his contract were talked now (N.contract_ask): dict(ask, least (lowest, highest),
+        price, value). Only the money: the years and the role he'd want come from a table the save doesn't have"""
+        f = _fields(_record(self.x, self._row(k))[1])
+        code = f["f05"]
+        hit = pit = None
+        if code in PITCHER:
+            p = self.pitches(k)
+            if p is None:
+                return None
+            rest = []
+            for q in p["pitches"]:
+                if q is None:
+                    break  # (the game stops at the first empty slot)
+                rest.append((q["movement"], q["control"]))
+            pit = dict(stamina=p["stamina"], fb_control=p["fastball"]["control"],
+                       fb_velocity=p["fastball"]["velocity"], pitches=rest)
+        else:
+            r = self.ratings(k)
+            hit = {n: r[n] for n in ("contact_l", "power_l", "contact_r", "power_r", "speed")}
+            hit.update(arm=f["f0E"], accuracy=f["f0F"], fielding=f["f10"])
+        value = N.contract_value(code, f["f16"], hit, pit)
+        out = N.contract_ask(value, code, f["f18"], bool(f["f19"]), f["f1B"])
+        out["value"] = value
+        return out
+
     def personality(self, k):
         """his kind, 0-3 (f1B): how his happiness weighs its four parts (N.MOOD_WEIGHTS, named N.PERSONALITIES)"""
         return _fields(_record(self.x, self._row(k))[1])["f1B"] & 3

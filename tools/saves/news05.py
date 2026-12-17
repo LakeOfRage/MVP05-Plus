@@ -1585,6 +1585,80 @@ def contract_part(f34, f35, f36):
     return CONTRACT_PAY[f34 & 3] + CONTRACT_YEARS[f35 & 3] + CONTRACT_ROLE[f36 & 15]
 
 
+# What a player asks for in a contract talk (default.xbe 0x462720), in the game's own units: 100 + 33 x the salary
+# step (f18: $100K steps, so step 0 is $100K and 255 is $25.6M; the units run 100 to 8515)
+ASK_SHARE = {"pitcher": 0.55, "infield": 0.27, "other": 0.41}  # how far from his pay now to his price he asks
+LEAST_OFF = (0, 2, 4, 7)  # by personality (f1B), on top of 0-3 at random: the percent he'd come down
+
+
+def contract_value(code, star, hit=None, pit=None):
+    """The game's 0-1 value of a player (0x1BFC20, 0x19B400), the overall his price comes from. code: his position
+    (f05); star: his star level (f16). hit: dict(contact_l, power_l, contact_r, power_r 0-100, speed 0-100, arm,
+    accuracy, fielding 0-15 as kept); pit: dict(stamina, fb_control, fb_velocity 0-100, pitches [(movement 0-15,
+    control 0-100)] after the fastball, up to a pitch type of 0). Each rating as a share of its top (velocity's is
+    101, the 0-15 ones' 15); right-handed pitching counts twice left-handed."""
+    s = (star + 1) * 0.025
+    if code in (0, 10):
+        p = pit or {}
+        fb = (p.get("fb_control", 0) / 100 + p.get("fb_velocity", 0) / 101) * 0.5
+        rest = [(m / 15 + c / 100) * 0.5 for m, c in p.get("pitches", ())]
+        rest = sum(rest) / len(rest) if rest else 0
+        st = p.get("stamina", 0) / 100
+        v = fb * 0.25 + (st + rest) * 0.3 + s if code == 0 else fb * 0.3 + rest * 0.35 + st * 0.2 + s
+    else:
+        h = hit or {}
+        con = (2 * h.get("contact_r", 0) + h.get("contact_l", 0)) / 300
+        pw = (2 * h.get("power_r", 0) + h.get("power_l", 0)) / 300
+        spd, arm, acc, fld = h.get("speed", 0) / 100, h.get("arm", 0) / 15, h.get("accuracy", 0) / 15, \
+            h.get("fielding", 0) / 15
+        case = (0, 1, 2, 3, 4, 3, 2, 3, 4, 2, 0, 3, 3, 3)[code] if 0 <= code <= 13 else 0
+        if case == 1:    # C
+            v = con * 0.25 + pw * 0.3 + (arm + acc) * 0.15 + s
+        elif case == 2:  # 1B, LF, DH
+            v = con * 0.4 + pw * 0.45 + s
+        elif case == 3:  # 2B, SS, CF, IF, OF, UTIL
+            v = con * 0.3 + pw * 0.2 + (fld + acc) * 0.1 + spd * 0.15 + s
+        elif case == 4:  # 3B, RF
+            v = (con + pw) * 0.3 + fld * 0.1 + arm * 0.15 + s
+        else:
+            v = 0.0
+    return min(v, 1.0)
+
+
+def contract_price(value, code):
+    """What the game thinks he's worth (0x44BB80), in its units (100-8515), from his value (contract_value) and position"""
+    import math
+    if code in (0, 10):
+        d = min(max(1200 * (1.1 - value), 0), 1200)
+        p = math.exp(8.5 - 0.0000055 * d * d)
+    else:
+        d = min(max(1200 * (0.95 - value), 0), 1200)
+        p = math.exp(9.5 - 0.1837 * math.sqrt(d)) if 1 <= code <= 5 else math.exp(9.0 - 0.1475 * math.sqrt(d))
+    return min(max(p, 0), 8515)
+
+
+def _ask_step(units):
+    return min(max(int((max(units, 100) - 100) / 33), 0), 255)
+
+
+def contract_ask(value, code, pay_step, signed, personality):
+    """What he asks for in a contract talk (0x462720): dict(ask, least (lowest, highest): dollars a year, price).
+    pay_step: f18; signed: under contract (then neither goes under his pay now); personality: f1B. The least he'll
+    take has 0-3% at random in it, so it's a range."""
+    cur = 33 * pay_step + 100
+    share = ASK_SHARE["pitcher" if code in (0, 10) else "infield" if 1 <= code <= 5 else "other"]
+    price = contract_price(value, code)
+    ask = cur + (price - cur) * share
+    least = []
+    for r in (3, 0):
+        lo = ask - ask * (r + LEAST_OFF[personality & 3]) * 0.01
+        lo = 33 * _ask_step(lo) + 100
+        least.append(max(lo, cur) if signed else lo)
+    a = max(ask, cur) if signed else ask
+    dollars = lambda u: (_ask_step(u) + 1) * 100_000
+    return dict(ask=dollars(a), least=(dollars(least[0]), dollars(least[1])), price=dollars(price))
+
+
 def player_mood(save, k, marks=(100, 100, 0.2)):
     """How the game sees a big-leaguer's happiness, from the save (read_save): dict(games, code (his status), pitcher,
     earned, use (his numbers: pa, starts, chances, innings), score (role, 0-24), happy (0-100), parts {individual,

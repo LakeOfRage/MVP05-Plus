@@ -5365,6 +5365,14 @@ def save_editor_tool(frm, root, tk, ttk):
         else:
             cpay.set("0.3"), cyears.set(1)
             cinfo.configure(text="No contract now (a minor leaguer the game hasn't signed).")
+        try:
+            a_ = e.asking(k)
+        except Exception:
+            a_ = None
+        if a_:
+            lo, hi = (f"${v / 1e6:.1f}M" for v in a_["least"])
+            cinfo.configure(text=cinfo.cget("text") + f"\nIn contract talks he'd ask for ${a_['ask'] / 1e6:.1f}M a "
+                            f"year and take no less than {lo if lo == hi else lo + ' to ' + hi}.")
         money_update()
         try:
             df_ = e.deal_feelings(k)
