@@ -90,10 +90,12 @@ for _ in range(60):
                      old_how=how)
             h, b = N.closer_story(make_P(rng), f)
             problems += check(h, b, f"closer {f}")
-        for pit, con, age in itertools.product((True, False), (None, (4_000_000, 1), (2_200_000, 3)), (None, 26, 35)):
+        for pit, con, age, why in itertools.product((True, False), (None, (4_000_000, 1), (2_200_000, 3)),
+                                                    (None, 26, 35), ([], ["playing time"], ["contract"],
+                                                                     ["playing time", "contract"])):
             line = N.form_text(rng.choice(pit_lines if pit else hit_lines), pit)[0]
             f = dict(club=club, full=full, who="OF Steve Brassard", last="Brassard", line=line, contract=con,
-                     year=2007, age=age)
+                     year=2007, age=age, unhappy=why)
             h, b = N.block_story(make_P(rng), f)
             problems += check(h, b, f"block {f}")
         problems += check("Head", "Body" + N.block_trade_line(make_P(rng), dict(club=club, last="Brassard",

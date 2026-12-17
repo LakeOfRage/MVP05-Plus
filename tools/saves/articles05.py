@@ -1005,6 +1005,7 @@ def build(save, c, add):
     for a, head, body, score in offseason_review(x, c) + scouting_articles(x, c) + form_articles(x, c) + \
             defense_articles(x, c) + power_rankings(x, c) + notebook_articles(x, c) + prediction_articles(x, c) + \
             revisit_articles(x, c) + fa_picks_articles(x, c) + extension_articles(x, c) + mood_articles(x, c) + \
+            deal_articles(x, c) + \
             position_articles(x, c) + impact_articles(x, c) + deal_review_articles(x, c) + \
             deadline_day_articles(x, c):
         art = new(*a)
@@ -2461,6 +2462,101 @@ MOOD_QUOTES_PEN = (
     ('"You want to be out there when it matters," {L} said. "Right now I\'m not."'),
     ('"My arm feels great. I just need the innings," {L} said.'),
     ('"It\'s tough to stay sharp when you go a week without pitching," {L} said. "I want to help this team."'))
+
+
+def clubhouse_line(x, seed, user=None):
+    """The power rankings' word on team chemistry (news05.chemistry, the game's own): the happiest and unhappiest
+    clubhouses, and yours with what it's worth in your games. "" before 15 games or without the save's moods."""
+    try:
+        cm = N.club_moods(x.save, N.playing_time_marks(x.db.root))
+    except Exception:
+        return ""
+    ch = {x.db.franchises[i]: c for i, (c, _) in cm.items() if i < len(x.db.franchises) and
+          x.stats and x.stats["games"].get(x.db.franchises[i], 0) >= 15}
+    if len(ch) < 10:
+        return ""
+    best = max(ch, key=lambda t: (ch[t], t))
+    worst = min(ch, key=lambda t: (ch[t], t))
+    out = pick(seed + "ch", f"The happiest clubhouse belongs to the {x.club(best)} (team chemistry about {ch[best]}); "
+                            f"the unhappiest, to the {x.club(worst)} ({ch[worst]}).",
+               f"Best team chemistry: the {x.club(best)}, about {ch[best]}. Worst: the {x.club(worst)}, about "
+               f"{ch[worst]}.",
+               f"The {x.club(best)} have the league's best team chemistry (about {ch[best]}); the {x.club(worst)} "
+               f"have the worst ({ch[worst]}).")
+    if user in ch and user not in (best, worst):
+        eff = (ch[user] - 50) / 50 * 7
+        out += " " + pick(seed + "cu", f"{N._cap(x.poss(user))} is about {ch[user]}, worth {eff:+.1f}% to their "
+                                       f"ratings in every game they play.",
+                          f"The {x.club(user)} are at about {ch[user]}: {eff:+.1f}% to their ratings in every game.")
+    return out
+
+
+def deal_articles(x, c):
+    """A story for a good player unhappy with his contract, the game's own reading of it (the deal he signed: paid at
+    or under the least he'd take, news05.player_mood's deal), and unhappy overall: at most one a month across the
+    league, one a season for a player; kept in the ledger (led["deal_moods"]). [(article, head, body, score)]"""
+    led = x.save.get("ledger")
+    if led is None or not x.stats or x.stats.get("last_season") or x.post or x.final or not x.today:
+        return []
+    seen = led.setdefault("deal_moods", {})
+    out = []
+    for ks, m in seen.items():  # (the week's story, as told)
+        if m.get("season") == x.year and 0 <= x.today - m["day"] <= 7 and m.get("art"):
+            a = m["art"]
+            out.append(((a[0], a[1], a[2], m["day"], [m["team"]], [int(ks)], [tuple(b) for b in a[3]]), a[1], a[4],
+                        N.WEIGHTS["trade"] * 0.7))
+    if any(m.get("season") == x.year and 0 <= x.today - m["day"] < 30 for m in seen.values()):
+        return out
+    try:
+        cm = N.club_moods(x.save, N.playing_time_marks(x.db.root))
+    except Exception:
+        return out
+    cands = []
+    for i, (_, moods) in cm.items():
+        if i >= len(x.db.franchises):
+            continue
+        t = x.db.franchises[i]
+        if x.stats["games"].get(t, 0) < 20:
+            continue
+        for k, md in moods.items():
+            if str(k) in seen and seen[str(k)].get("season") == x.year:
+                continue
+            pay_ok, years_ok, _ = md["deal"]
+            if pay_ok != 0 or md["parts"]["contract"] > 10 or md["happy"] > 45 or x.pay(k)[0] <= 500_000 or \
+                    x.service(k) < 3:
+                continue  # (a young player at the minimum: what everyone his age makes, not a grievance)
+            v = x.value(k)
+            if v >= 0.55:
+                cands.append((v, k, t, md))
+    if not cands:
+        return out
+    v, k, t, md = max(cands, key=lambda z: (z[0], z[1]))
+    seed = f"{k}{x.year}deal"
+    P = lambda tag, *o: pick(seed + tag, *o)
+    nm, L, club, full = x.name(k), x.last(k), x.club(t), x.full(t)
+    pay, years = x.pay(k)
+    head = P("h", f"{L} unhappy with his contract", f"{L} wants a better deal", f"{L} not happy with his pay",
+             f"Contract trouble: {L} wants more", f"{L} and the {club}: a contract that doesn't sit well")
+    lede = P("l", f"{nm} isn't happy with his contract.", f"{nm} wants a better deal from the {full}.",
+             f"The {full} have a contract problem: {nm} isn't happy with his.",
+             f"{nm} feels underpaid.")
+    facts = P("f", "He signed for no more than the least he said he'd take",
+              "His pay came in at or below the least he'd take when he signed",
+              "When he signed, the money was at the bottom of what he'd accept") + (
+        "." + (P("y", " The deal is also shorter than he wanted.", " He didn't get the years he asked for, either.")
+               if years_ok == 0 else ""))
+    line = x.line(k, suffix=False)
+    did = f"He {verb_line(x, k, line, present=True)}.".replace("He is ", "He's ") if line else ""
+    nxt = P("o", "A raise or an extension would go a long way.", f"An extension could settle it for the {club}.",
+            f"Whether the {club} do anything about it is up to them.", "It's one for the front office.")
+    ctl = x.control_text(k)
+    blocks = [("p", lede + " " + facts), ("p", " ".join(z for z in (did, ctl, nxt) if z))]
+    dek = P("d", "He feels underpaid.", "His deal doesn't sit well with him.", "A contract that rankles.")
+    seen[str(k)] = dict(season=x.year, day=x.today, team=t,
+                        art=["Clubhouse", head, dek, [list(b) for b in blocks], lede])
+    led["dirty"] = True
+    out.append((("Clubhouse", head, dek, x.today, [t], [k], blocks), head, lede, N.WEIGHTS["trade"] * 0.7))
+    return out
 
 
 def mood_of(x, k, team=None, within=None):
@@ -10886,9 +10982,11 @@ def power_rankings(x, c):
                          (f", {'up' if week_ago[user]['rank'] > ur else 'down'} from {week_ago[user]['rank']}."
                           if week_ago and week_ago[user]["rank"] != ur else "."),
                          f"The {x.club(user)} sit at No. {ur}.", f"No. {ur}: the {x.club(user)}."))
-    blocks = [("p", " ".join(lead)),
-              ("note", "Ranked by record, run differential and the last ten games."),
-              ("ol", items)]
+    blocks = [("p", " ".join(lead))]
+    chem = clubhouse_line(x, seedw, user)
+    if chem:
+        blocks.append(("p", chem))
+    blocks += [("note", "Ranked by record, run differential and the last ten games."), ("ol", items)]
     head = pick(seedw + "h", f"Power Rankings: the {x.club(top)} are No. 1",
                 f"Power Rankings: {x.club(top)} on top" + (f", {x.club(climb)} on the rise" if week_ago and
                                                           week_ago[climb]["rank"] - now[climb]["rank"] >= 3 else ""),

@@ -16,12 +16,16 @@
 #include <vector>
 #include <cmath>
 #include <cstring>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 
 #include "core/log.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 #include "../common/tools_overlay.h"
+#include "app/app.h"
 
 // Short seasons. The game's season length for a league (cdecl, its level: 0 and 1 the majors, 2 and 3 AAA, 4 AA,
 // 5 to 9 A ball; 162, 144, 142 and 140 games) is what the standings code measures a season against: games left,
@@ -281,6 +285,40 @@ X86_FUNC(sub_0019FB30) {
         }
     }
     __imp__sub_0019FB30(ctx, base);
+}
+
+// Happiness log: EA's HappyTrack record (0x49D640, cdecl, eax the day: days from 1948-01-01, then the team
+// chemistry of your MLB, AAA, AA and A clubs and their winning percentages as floats, then the grade of your last
+// game), called once a day by 0x4A2280 while HappyTrack runs (see RunToolRequests). Each new day is written to
+// happiness-log.csv beside the exe; the game's own count is kept from reaching its 1000, where it would write its
+// HappyTrack.csv through the Xbox file system.
+X86_EXTERN_FUNC(__imp__sub_0049D640);
+X86_FUNC(sub_0049D640) {
+    static uint32_t last_day = 0;
+    uint32_t day = ctx.eax;
+    if (tools::g_happiness_debug && day && day != last_day) {
+        last_day = day;
+        float v[8];
+        for (int i = 0; i < 8; i++) {
+            uint32_t bits = kernel::R32(ctx.esp + 4 + 4 * i);
+            std::memcpy(&v[i], &bits, 4);
+        }
+        int grade = int(kernel::R32(ctx.esp + 36));
+        using namespace std::chrono;
+        year_month_day d{sys_days{year{1948} / January / 1} + days{int(day) - 1}};
+        std::filesystem::path path = app::ExeDir() / "happiness-log.csv";
+        bool fresh = !std::filesystem::exists(path);
+        std::ofstream f(path, std::ios::app);
+        if (f) {
+            if (fresh) f << "Date,MLB chemistry,MLB win%,AAA chemistry,AAA win%,AA chemistry,AA win%,Grade\n";
+            char line[160];
+            std::snprintf(line, sizeof line, "%04d-%02u-%02u,%.1f,%.3f,%.1f,%.3f,%.1f,%.3f,%d\n", int(d.year()),
+                          unsigned(d.month()), unsigned(d.day()), v[0], v[4], v[1], v[5], v[2], v[6], grade);
+            f << line;
+        }
+    }
+    __imp__sub_0049D640(ctx, base);
+    if (kernel::R32(0x6586A0) >= 900) kernel::W32(0x6586A0, 0);
 }
 
 // Closers' playing time (experimental). The role a pitcher's playing time earns (0x45FAD0, cdecl: the rotation flag, then
@@ -771,6 +809,14 @@ X86_FUNC(sub_0019E890) {
 namespace {
 void RunToolRequests(X86Context& ctx) {
     ApplySavedOptions(ctx);
+    // Happiness numbers (Dynasty Adjustments): EA's debug lines on the Current Contract screen (the byte at 0x65829E,
+    // a debug menu's check box, read at 0x23E7BF: each part of the player's happiness, the total, his star level and
+    // rating), and EA's HappyTrack started (0x49D4F0: room for 1000 days at 0x65869C) so the game records your club's
+    // chemistry each day through 0x49D640, which is logged below
+    if (tools::g_happiness_debug) {
+        kernel::G<uint8_t>(0x65829E) = 1;
+        if (!kernel::R32(0x65869C)) kernel::CallGuest(ctx, 0x49D4F0, {});
+    }
     // the Launcher's Unlock everything: done for a profile when it signs in (checked once a second, from 20 seconds
     // after the start, by the same call as the Tools menu's button below)
     static uint32_t frames = 0, unlocked_for = 0xFFFFFFFFu;

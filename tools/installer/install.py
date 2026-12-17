@@ -2270,6 +2270,8 @@ TWEAKS = {
           "Easier: a save chance every 7 games": 14,
           "Much easier: a save chance every 10 games": 10,
           "Harder: a save chance every 4 games": 25}),
+        ("happiness_debug", None, "Show the game's happiness numbers on the Current Contract screen and log team "
+                                  "chemistry daily (happiness-log.csv)", None),
         ("dev_speed", "Player development",
          "The chance a player's ratings go up in the off-season, by his age and star level. By default, a "
          "25-year-old 3-star has a 60% chance, and 3-stars and better always go up until 23.",
@@ -5258,6 +5260,10 @@ def save_editor_tool(frm, root, tk, ttk):
     crole_box.pack(side="left", padx=(6, 0))
     cpers = ttk.Button(cstat, text="Personality...", state="disabled")
     cpers.pack(side="left", padx=(12, 0))
+    chappy = tk.BooleanVar()
+    chappy_box = ttk.Checkbutton(cgrid, variable=chappy, text="He's happy with this deal (got the pay, years and "
+                                                          "role he asked for)")
+    chappy_box.grid(row=2, column=0, columnspan=4, sticky="w", padx=4, pady=(4, 0))
     cplay = ttk.Label(cf, text="", foreground="#555", wraplength=540, justify="left")
     cplay.grid(row=7, column=0, columnspan=2, sticky="w", pady=(4, 0))
     cinfo = ttk.Label(cf, text="", foreground="#555")
@@ -5352,6 +5358,9 @@ def save_editor_tool(frm, root, tk, ttk):
             cinfo.configure(text="No contract now (a minor leaguer the game hasn't signed).")
         money_update()
         try:
+            df_ = e.deal_feelings(k)
+            chappy.set((df_["pay"], df_["years"], df_["role"]) == (2, 2, 2))
+            st["chappy"] = chappy.get()
             stt = e.status(k)
             crole_box.configure(values=list(E.STATUS_PIT if stt["pitcher"] else E.STATUS_HIT))
             clevel.set(stt["level"]), crole.set(stt["role"])
@@ -5377,6 +5386,8 @@ def save_editor_tool(frm, root, tk, ttk):
             e.set_contract(k, pay, years)
             if st.get("cstatus") and (clevel.get(), crole.get()) != st["cstatus"]:
                 e.set_status(k, clevel.get(), crole.get())
+            if chappy.get() and not st.get("chappy"):
+                e.set_deal_feelings(k)
             e.write(root, "Save Editor - contract")
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
@@ -5668,17 +5679,20 @@ def save_editor_tool(frm, root, tk, ttk):
     ttk.Label(ltop, text="Lineup").pack(side="left")
     lwhich_box = ttk.Combobox(ltop, textvariable=lwhich, values=list(E.LINEUPS), state="readonly", width=18)
     lwhich_box.pack(side="left", padx=(8, 0))
+    lchem = ttk.Label(ltop, text="", foreground="#555")
+    lchem.pack(side="left", padx=(16, 0))
     lcols = ttk.Frame(lf)
     lcols.grid(row=1, column=0, sticky="nw", pady=(8, 0))
     ttk.Label(lcols, text="Batting order").grid(row=0, column=0, sticky="w")
-    ltree = ttk.Treeview(lcols, columns=("n", "player", "pos"), show="headings", height=9, selectmode="browse")
-    for c_, t_, w_ in (("n", "#", 28), ("player", "Player", 178), ("pos", "Pos", 46)):
+    ltree = ttk.Treeview(lcols, columns=("n", "player", "pos", "mood"), show="headings", height=9,
+                         selectmode="browse")
+    for c_, t_, w_ in (("n", "#", 28), ("player", "Player", 160), ("pos", "Pos", 40), ("mood", "Mood", 46)):
         ltree.heading(c_, text=t_)
         ltree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
     ltree.grid(row=1, column=0, sticky="w")
     ttk.Label(lcols, text="Bench").grid(row=2, column=0, sticky="w", pady=(6, 0))
-    btree = ttk.Treeview(lcols, columns=("player", "pos"), show="headings", height=4, selectmode="browse")
-    for c_, t_, w_ in (("player", "Player", 206), ("pos", "Pos", 46)):
+    btree = ttk.Treeview(lcols, columns=("player", "pos", "mood"), show="headings", height=4, selectmode="browse")
+    for c_, t_, w_ in (("player", "Player", 188), ("pos", "Pos", 40), ("mood", "Mood", 46)):
         btree.heading(c_, text=t_)
         btree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
     btree.grid(row=3, column=0, sticky="w")
@@ -5687,8 +5701,9 @@ def save_editor_tool(frm, root, tk, ttk):
     scol = ttk.Frame(lf)
     scol.grid(row=1, column=1, sticky="nw", pady=(8, 0), padx=(20, 0))
     ttk.Label(scol, text="Pitching staff").grid(row=0, column=0, sticky="w")
-    stree = ttk.Treeview(scol, columns=("role", "player", "next"), show="headings", height=14, selectmode="browse")
-    for c_, t_, w_ in (("role", "Role", 50), ("player", "Pitcher", 178), ("next", "", 76)):
+    stree = ttk.Treeview(scol, columns=("role", "player", "next", "mood"), show="headings", height=14,
+                         selectmode="browse")
+    for c_, t_, w_ in (("role", "Role", 46), ("player", "Pitcher", 160), ("next", "", 72), ("mood", "Mood", 46)):
         stree.heading(c_, text=t_)
         stree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
     stree.grid(row=1, column=0, sticky="w")
@@ -5701,13 +5716,17 @@ def save_editor_tool(frm, root, tk, ttk):
     def lrender():
         for t_ in (ltree, btree, stree):
             t_.delete(*t_.get_children())
+        mood = lst_.get("mood") or {}
         for i, (k, pos) in enumerate(lst_["order"]):
-            ltree.insert("", "end", iid=str(i), values=(i + 1, PTEXT if pos == "P" else lst_["names"].get(k, "?"), pos))
+            ltree.insert("", "end", iid=str(i), values=(i + 1, PTEXT if pos == "P" else lst_["names"].get(k, "?"), pos,
+                                                         "" if pos == "P" else mood.get(k, "")))
         for i, k in enumerate(lst_["bench"]):
-            btree.insert("", "end", iid=str(i), values=(lst_["names"].get(k, "?"), lst_["pos"].get(k, "")))
+            btree.insert("", "end", iid=str(i), values=(lst_["names"].get(k, "?"), lst_["pos"].get(k, ""),
+                                                         mood.get(k, "")))
         for i, (role, k) in enumerate(lst_["staff"]):
             stree.insert("", "end", iid=str(i), values=(role, lst_["names"].get(k, "?"),
-                                                         NEXT if role.startswith("SP") and k == lst_["next"] else ""))
+                                                         NEXT if role.startswith("SP") and k == lst_["next"] else "",
+                                                         mood.get(k, "")))
 
     def lfill(*_, keep=None):
         """the club's lineup and staff read from the save; keep: "staff" or "lineup", that part's unsaved changes
@@ -5741,6 +5760,22 @@ def save_editor_tool(frm, root, tk, ttk):
         lst_.update(keys=keys, names={k: e.name(k) for k in keys}, pos=prim, pit=pit, club=club, which=which,
                     order=order, bench=sorted((k for k in keys if not pit[k] and k not in used), key=e.name),
                     staff=staff, next=sp[L["next"]] if sp else None)
+        try:  # (each player's happiness and the club's chemistry, as the game works them out)
+            import news05 as N_
+            ch = e.chemistry(club, *N_.playing_time_marks(root))
+        except Exception:
+            ch = None
+        lst_["mood"] = ch[1] if ch else {}
+        if ch:
+            db_ = database()
+            t_ = db_.franchises[club] if db_ and club < len(db_.franchises) else None
+            mine = t_ is not None and e.save.get("user") is not None and \
+                db_.org_of.get(t_, t_) == e.save.get("user")
+            eff = (ch[0] - 50) / 50 * 7
+            lchem.configure(text=f"Team chemistry: about {ch[0]}" + (
+                f" ({eff:+.1f}% to your club's ratings in its games)" if mine else ""))
+        else:
+            lchem.configure(text="")
         if keep and old["club"] == club:
             for q in (("staff", "next") if keep == "staff" else ("order", "bench")):
                 lst_[q] = old[q]
@@ -5917,7 +5952,8 @@ def save_editor_tool(frm, root, tk, ttk):
 
     ttk.Label(lf, foreground="#666", wraplength=600, justify="left", text=(
         "Drag a player to move him in the order or to swap him with the bench, and a pitcher onto another to swap "
-        "roles. Right-click for positions, swaps and who starts next. Without the DH the pitcher bats, and it's "
+        "roles. Right-click for positions, swaps and who starts next. Mood is each player's happiness out of 100 (the "
+        "Contract tab has why). Without the DH the pitcher bats, and it's "
         "whoever starts that day. The game may rework a computer club's lineups as it plays.")).grid(
         row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
     lsave.configure(command=lsave_go)

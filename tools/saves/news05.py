@@ -553,7 +553,10 @@ def read_save(data):
     for i in range(min(struct.unpack_from("<I", x, end + 1872)[0], 32)):
         k, a, _, w, d1, _ = struct.unpack_from("<IIIIHH", x, end + 1876 + 20 * i)
         feed.append(dict(key=k, value=a, kind=(w >> 2) & 0x3F, word=w, day=d1))
-    names, hurt, contracts, (positions, born, codes, second, prospect, speed, fielding, star, status) = _players(x)
+    names, hurt, contracts, (positions, born, codes, second, prospect, speed, fielding, star, status, mood_fields) = \
+        _players(x)
+    expect = {i: (struct.unpack_from("<I", x, 0x1B3F + 60 * i + 12)[0] >> 29) & 7 for i in range(30)}  # (each club's
+    # expectation, the team record's field 0x37: team_part())
     rosters = _rosters(x)
     ratings = _ratings(x)
     pitch_ratings = _pitch_ratings(x)
@@ -570,7 +573,7 @@ def read_save(data):
         user = struct.unpack_from("<I", x, marks[len(marks) - 3] + 8)[0]
     return dict(name=name, kind=kind, records=records, games=games, trades=trades, moves=moves, hurt=hurt, blocks=blocks,
                 names=names, rosters=rosters, placed=placed, listed=listed, feed=feed, user=user, history=history,
-                careers=careers, contracts=contracts, positions=positions, born=born, pos_codes=codes, sec_codes=second, prospects=prospect, stars=star, status=status, speeds=speed, fielding=fielding, ratings=ratings, pitch_ratings=pitch_ratings, staff=staff, pitch_now=pitch_now, clubs=clubs, all_stars=all_stars)
+                careers=careers, contracts=contracts, positions=positions, born=born, pos_codes=codes, sec_codes=second, prospects=prospect, stars=star, status=status, mood_fields=mood_fields, expect=expect, speeds=speed, fielding=fielding, ratings=ratings, pitch_ratings=pitch_ratings, staff=staff, pitch_now=pitch_now, clubs=clubs, all_stars=all_stars)
 
 
 def _line(b):
@@ -1136,6 +1139,7 @@ def _players(x):
     star = {}
     fielding = {}
     status = {}
+    mood_fields = {}
     for i in range(3250):
         key, row, _ = struct.unpack_from("<III", x, start + 8 + 12 * i)
         if row >= 3250:
@@ -1152,6 +1156,8 @@ def _players(x):
         f = L.xb_fields(r)
         prospect[key] = f.get("f17", 0)  # (the top-prospect flag, the database's column 43)
         status[key] = f.get("f32", 0)  # (the role he expects, the Current Contract screen's status: role_check())
+        mood_fields[key] = (f.get("f1B", 0) & 3, f.get("f34", 0), f.get("f35", 0), f.get("f36", 0))  # (personality,
+        # how he felt about his deal: player_mood())
         # (star power, 0-4: bits 404-406 of the turned record, the toolkit's 116; the save's own, which a dynasty's
         # new players have where their reused key's database row has a retired player's)
         star[key] = (int.from_bytes(r, "little") >> 404) & 7
@@ -1179,7 +1185,8 @@ def _players(x):
         second[key] = (bits >> 345) & 15
         positions[key] = ("LHP" if left else "RHP") if code in (0, 10) else \
             {1: "C", 2: "1B", 3: "2B", 4: "3B", 5: "SS", 6: "LF", 7: "CF", 8: "RF", 9: "DH"}.get(code, "")
-    return names, hurt, contracts, (positions, born, codes, second, prospect, speed, fielding, star, status)
+    return names, hurt, contracts, (positions, born, codes, second, prospect, speed, fielding, star, status,
+                                    mood_fields)
 
 
 def _rating_15(v):
@@ -1564,8 +1571,9 @@ def individual_part(pitcher, games, s, last=None, ratings=None, earned=None):
 
 def team_part(games, pct, expectation, bonus=4):
     """The team part, 0-25 (0x45F910): his club's winning percentage against what it's expected to do, plus a bonus
-    from a value the game keeps for the season (0, 2, 4, 6, 8 or 10; 8 for a minor leaguer; not found in the save:
-    4 taken). 13 before 15 games."""
+    from your own club's last game (0x5AF104: its grade, 0-10, and whether you won; lost with a grade under 4: 4, won:
+    6; 4-6: 2 or 8; 7 or more: 0 or 10; a minor leaguer 8; kept in memory, not the save: 4 taken). 13 before 15
+    games."""
     if games < 15:
         return 13
     i = next((i for i, m in enumerate(TEAM_WIN_MARKS) if pct > m), 6)
@@ -1575,6 +1583,81 @@ def team_part(games, pct, expectation, bonus=4):
 def contract_part(f34, f35, f36):
     """The contract part, 0-25: his pay, years and promised role against what he asked for when he signed"""
     return CONTRACT_PAY[f34 & 3] + CONTRACT_YEARS[f35 & 3] + CONTRACT_ROLE[f36 & 15]
+
+
+def player_mood(save, k, marks=(100, 100, 0.2)):
+    """How the game sees a big-leaguer's happiness, from the save (read_save): dict(games, code (his status), pitcher,
+    earned, use (his numbers: pa, starts, chances, innings), score (role, 0-24), happy (0-100), parts {individual,
+    team, role, contract}, shares, on_block, personality); None outside a big-league club or a season. marks: the
+    Dynasty Adjustments' playing time (playing_time_marks)."""
+    club = save["placed"].get(k)
+    rec = (save.get("records") or {}).get(club)
+    if club is None or rec is None or k not in (save.get("status") or {}):
+        return None
+    games = sum(rec)
+    pit = (save.get("pos_codes") or {}).get(k) in (0, 10)
+    code = save["status"][k]
+    rows = save["history"].get(k, [])
+    if "_year" not in save:
+        save["_year"] = max((r["year"] for rs in save["history"].values() for r in rs), default=0)
+    year = save["_year"]
+    now, last, anywhere = collections.Counter(), collections.Counter(), collections.Counter()
+    for r in rows:
+        if r["batter"] == pit:
+            continue
+        if r["year"] == year:
+            anywhere.update(r["stats"])
+        if r["team"] < 30:  # (the big leagues: the game's own lines for these)
+            if r["year"] == year:
+                now.update(r["stats"])
+            elif r["year"] == year - 1:
+                last.update(r["stats"])
+    if pit:
+        now["gs"], now["bs"] = (save.get("pitch_now") or {}).get(k, (None, 0))
+    st_ = ((save.get("clubs") or {}).get(club) or {}).get("roles", {}).get("SP", [])
+    c = role_check(code, pit, games, now, pit and k in st_, *marks)
+    kind, f34, f35, f36 = (save.get("mood_fields") or {}).get(k, (0, 2, 2, 2))
+    rt = (save.get("ratings") or {}).get(k, (50, 50, 50, 50))
+    ratings = dict(contact=(rt[0] + rt[2]) / 2, power=(rt[1] + rt[3]) / 2, speed=(save.get("speeds") or {}).get(k, 50))
+    ind = individual_part(pit, games, now, last, ratings, c["earned"])
+    w, l_ = rec
+    team = team_part(games, w / (w + l_) if w + l_ else 0.0, (save.get("expect") or {}).get(club, 2))
+    cont = contract_part(f34, f35, f36)
+    played = (anywhere["g"] / 4) if pit else (anywhere["ab"] + anywhere["bb"] + anywhere["sf"]) / 50
+    block = k in ((save.get("blocks") or {}).get(club) or [])
+    h = happiness(kind, games, (ind, team, c["score"], cont), played, block)
+    return dict(games=games, code=code, pitcher=pit, earned=c["earned"], score=c["score"], happy=h["total"],
+                pa=c["pa"], starts=c["starts"], innings=c["innings"], chances=now["sv"] + now["bs"],
+                parts=dict(individual=ind, team=team, role=c["score"], contract=cont), shares=h["weights"],
+                on_block=block, personality=kind, deal=(f34, f35, f36))
+
+
+def club_moods(save, marks=(100, 100, 0.2)):
+    """{franchise index: (chemistry, {key: player_mood})} for the 30 big-league clubs, their 25 (rosters); kept in
+    save["_moods"] once worked out"""
+    if save.get("_moods") is not None:
+        return save["_moods"]
+    out = {}
+    stars = save.get("stars") or {}
+    for i in range(30):
+        moods = {}
+        for k in (save.get("rosters") or {}).get(i, []):
+            m = player_mood(save, k, marks) if k else None
+            if m:
+                moods[k] = m
+        if moods:
+            out[i] = (chemistry([(m["happy"], stars.get(k, 0)) for k, m in moods.items()]), moods)
+    save["_moods"] = out
+    return out
+
+
+def chemistry(moods):
+    """A club's team chemistry, 0-100 (0x474FB0): its players' happiness, each counted by (star level + 1) squared,
+    so a 5-star counts 25 times a 1-star. moods: [(happiness, star level 0-4)]. 70 for no players. The game turns it
+    into a nudge to your club's ratings in every game it plays (0x1B5940, 0x1B4870): (chemistry - 50) / 50 x 7%,
+    up to 7% better at 100 and 7% worse at 0, and the other club the other way; CPU against CPU, none."""
+    w = sum((st + 1) ** 2 for _, st in moods)
+    return round(sum(h * (st + 1) ** 2 for h, st in moods) / w) if w else 70
 
 
 def happiness(kind, games, parts, played_enough=1.0, on_block=False):
@@ -3639,10 +3722,13 @@ def build(save, db):
                 pit = db.save_code.get(k) in (0, 10)
                 line, _ = form_text(stats["pit" if pit else "bat"].get(k), pit)
                 Pb = lambda tag, *opts, _k=k, _d=since: _pick(f"{_k}{_d}{tag}tb", *opts)
+                md_ = (club_moods(save, playing_time_marks(db.root)).get(i) or (0, {}))[1].get(k)
+                why = [] if not md_ or md_["happy"] > 40 else \
+                    ["playing time"] * (md_["parts"]["role"] <= 8) + ["contract"] * (md_["parts"]["contract"] <= 10)
                 head, body = block_story(Pb, dict(club=db.club(t), full=db.full(t), who=who(k), last=last(k),
                                                   line=line,
                                                   contract=(save.get("contracts") or {}).get(k),
-                                                  year=day(today).year, age=db.age(k, day(today))))
+                                                  year=day(today).year, age=db.age(k, day(today)), unhappy=why))
                 score = 0.7 * (0.4 + db.importance(k)) * (contention(t) if t else 1.0)
                 add(score, "Trade talk", head, body, since, [t], [k], "Trading block")
 
@@ -5058,6 +5144,12 @@ def block_story(P, f):
                    f" He's owed {money(pay)} a year through {f['year'] + yrs - 1}.") if yrs > 1 else
                  P("bc", f" His {money(pay)} contract is up after the season.",
                    f" He's in the last year of his deal, at {money(pay)}."))
+    why = f.get("unhappy") or []  # (his mood, as the game has it: "playing time", "contract")
+    if why:
+        body += P("bu", f" He hasn't been happy with his {' or his '.join(why)}.",
+                  f" His {' and his '.join(why)} haven't sat well with him." if len(why) > 1 else
+                  f" His {why[0]} hasn't sat well with him.",
+                  f" He's been unhappy with his {' and his '.join(why)}.")
     if f.get("age") and f["age"] >= 33:
         rental = con and con[1] == 1  # (only a deal that's up after the season makes him a rental)
         body += P("ba", f" He's {f['age']}.", *((f" At {f['age']}, he may be a rental for a contender.",) if rental else

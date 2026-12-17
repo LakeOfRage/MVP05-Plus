@@ -408,17 +408,44 @@ all): four parts, individual, team, role and contract, each scored out of 25 (24
   wrongly, so the middle grades never happen).
 - Team (0x45F910): before 15 games 13; else by the club's winning percentage (over .600, .550, .500, .475, .425,
   .375, else: 0x6360E8) in the row of its expectation (the team record's field 0x37: word 3 bits 29-31, team table at
-  payload 0x1B3F, 0 expected to win ... 5 rebuilding; rows at 0x5AF10C), plus 0-10 from two bytes the game keeps for
-  the season ([[db+4]+0x200] and +0x201, set at 0x1D078E; 8 for a minor leaguer; not found in the save).
+  payload 0x1B3F, 0 expected to win ... 5 rebuilding; rows at 0x5AF10C), plus 0-10 from your own club's last game
+  ([[db+4]+0x200], its grade 0-255 from 0x1BDD20, the HappyTrack log's "Grade"; +0x201, whether you won; set at
+  0x1D078E each game day): grade under 4 lost 4 won 6, 4-6 lost 2 won 8, 7 or more lost 0 won 10 (0x5AF104); 8 for
+  a minor leaguer. Kept in memory, not the save. So every big-leaguer's mood moves a little with your last game.
 - Contract: f34 + f35 + f36, set when he signs (0x1B7F20, from the deal, what he asked and the least he'd take):
   f34 his pay (2 what he asked or more, 17 points; 1 between, 9; 0 at or under the least, 0), f35 the years (2 as
   many as he asked, 4; 0 fewer, 0), f36 the promised role against the one he'd take (2 the same; each step bigger
   +1, smaller -1, 0-4 points; 9-12 give 8-24 but aren't set there). Most players are 2, 2, 2 (23); the screens'
   "vastly underpaid" (Webb) is 0, 0, 2.
 - In a contract talk (0x462C35) the role a player asks for is capped at his status while he's under contract.
+- Team chemistry (0x474FB0): the club's players' happiness, each counted by (star level + 1)^2 (his field 0x16, f16:
+  a 5-star counts 25 times a 1-star); 70 with no players. It's EA's "Team Chemistry". It matters in games (0x1B5940,
+  0x1D159A): your club's (and only yours; CPU against CPU gets none) becomes (chemistry / 100 - 0.5) x 2, -1 to 1,
+  and at the game's start (0x1D1180, 0x1B4870) five of each player's ratings in the in-game copies (fields 4, 9, 14,
+  19, 24 of [team+0xC64]) are made x (1 + that x 0.07) for your club and x (1 - that x 0.07) for the other: up to 7%
+  either way. EA's debug menu can fake it ("Fake Game Impact", 0x6572A4/0x6572A8). HappyTrack (0x49D4F0 starts it,
+  0x49D640 records a day, called from 0x4A2280) keeps your MLB, AAA, AA and A clubs' chemistry and winning
+  percentage and your last game's grade each day; the debug lines on the Current Contract screen are the byte at
+  0x65829E.
 - f1B is spread evenly over 0-3 (3,225 players in the 2007 save: 790/810/813/812) and kept from season to season:
   the game seems to deal it at random, and never shows or names it. MVP05-Plus calls the rows Contract first, Role
   first, Balanced and Team first.
+- What a player asks for (0x462720, a contract talk): his age (capped 44; 18 with no salary), star level, value
+  (0x1BFC20) and position; a price from his value (0x44BB80), and the asking price his pay now + (that - his pay) x
+  0.55 for a pitcher, 0.27 for C/1B/2B/3B/SS, 0.41 for the rest. The least he'll take is the asking price less
+  (0-3 at random + 0/2/4/7 by his f1B) percent: a contract-first player gives up the least, a team-first one up to 10%.
+  Under contract and not a free agent, neither is under his pay now. Rounded to the salary steps, capped at step
+  0x2143. The years from contract.csv's table by age and star level (0x636294-0x63629C), and the role he asks for and
+  the least he'll take from 0x462550 (by star, age and the club's field 0x36), capped at his status while he's
+  signed (0x462C35).
+- The org record's fields (the 84-byte records at payload 0x477), by the game's names (0x5A228C on, last first):
+  0 team_mlb, 1 team_aaa, 2 team_aa, 3 team_a, 4 mlb_manager, 5 minors_manager, 6-13 its coaches, scouts and
+  trainer, 14 is_franchise, 15 numyearsin, 16 tieratstart, 17 dailytrade, 18 cpu_accepted_trades (counted at
+  0x495C00 when a CPU club takes a trade), 19 tradecount, 20 spring, 21 budget (s21), 22-25 penalty1-4, 26-33
+  frangoal1-8, 34 completekeygoals. How a CPU club judges a trade isn't worked out yet.
+- EA's debug menu (strings at 0x5BB2CC on) also fakes the owner mode's owner rating, payroll, fan happiness and the
+  attendance of each part of the park (luxury boxes, outfield, field, upper and lower deck); those formulas aren't
+  worked out yet.
 - This season's big-league pitching (tagged table 21; table 18 last season's alike): 12 bytes a pitcher by his row in
   the 1800-entry key list: G bits 0-7, IP 8-16, thirds 17-18, W 19-24, L 25-31, R 32-39, ER 40-47, SV 48-54, blown
   saves 55-60, starts 64-69 (checked against the history of 324 big-league pitchers: news05._pitch_now). The
