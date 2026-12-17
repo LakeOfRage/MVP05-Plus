@@ -2200,7 +2200,7 @@ def fit_to_tab(nb, min_tab=None):
     their height while they're closed and keep the widest tab's width, so the window doesn't jump sideways. On a
     switch the window holds its size while the new tab fills in, then takes its new size in one step. min_tab: the
     tab (by its text) whose height is the window's least"""
-    st = {"w": 0, "pin": None}
+    st = {"w": 0, "pin": None, "h": 1}
     top = nb.winfo_toplevel()
 
     def release():
@@ -2222,12 +2222,10 @@ def fit_to_tab(nb, min_tab=None):
             nb.update_idletasks()
             heights = {t: nb.nametowidget(t).winfo_reqheight() for t in tabs_}
             st["w"] = max((nb.nametowidget(t).winfo_reqwidth() for t in tabs_), default=1)
-            if min_tab:
+            if min_tab:  # (a closed tab keeps that tab's height, so no tab is shorter)
                 t_min = next((t for t in tabs_ if nb.tab(t, "text") == min_tab), None)
                 if t_min:
-                    extra = nb.winfo_reqheight() - max(heights.values()) + top.winfo_reqheight() - \
-                        nb.winfo_reqheight()
-                    top.minsize(0, heights[t_min] + extra)
+                    st["h"] = max(heights[t_min], 1)
         elif top.winfo_ismapped():
             # (hold the window as it is while the tab changes and fills in)
             if st["pin"] is None:
@@ -2241,7 +2239,7 @@ def fit_to_tab(nb, min_tab=None):
             f.grid_propagate(open_)
             f.pack_propagate(open_)
             if not open_:
-                f.configure(width=st["w"], height=1)
+                f.configure(width=st["w"], height=st["h"])
     nb.bind("<<NotebookTabChanged>>", fit, add="+")
     nb.after_idle(fit)
     return fit
@@ -4867,10 +4865,23 @@ def save_editor_tool(frm, root, tk, ttk):
         note.configure(text=text, foreground=colour)
 
     def editor():
-        """the chosen save, read fresh"""
+        """the chosen save: read once and kept while its file is unchanged and nothing has changed it in memory
+        (each tab's opening is quick then); read fresh otherwise"""
         if box.current() < 0 or not saves:
             raise E.EditError("pick a save first")
-        return E.open_save(saves[box.current()]["folder"])
+        folder = saves[box.current()]["folder"]
+        try:
+            stat_ = os.stat(os.path.join(folder, "data.dat"))
+            sig = (folder, stat_.st_mtime_ns, stat_.st_size)
+        except OSError:
+            sig = None
+        c = st.get("ed")
+        if sig and c and c[0] == sig and not c[1].changed and c[1].x == c[2] and c[1].save.get("placed") == c[3]:
+            return c[1]
+        e = E.open_save(folder)
+        if sig:
+            st["ed"] = (sig, e, bytes(e.x), dict(e.save.get("placed") or {}))
+        return e
 
     def finder(parent, label, keep, height=5):
         """a name box, Find and a list of the players found (keep(editor, key): the ones this tab is for); returns
