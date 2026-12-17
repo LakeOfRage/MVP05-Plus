@@ -1664,12 +1664,9 @@ class Editor:
             use = f"{m['innings']} inning{'s' if m['innings'] != 1 else ''} in {games} games"
         score = m["score"]
         feel = "happy" if score >= 18 else "content" if score == 13 else "unhappy" if score == 8 else "very unhappy"
-        # whose playing time it is: "an Everyday player's", "an Ace's", "less than a Backup's"
-        whose = dict(Indispensable="an Indispensable player's", Everyday="an Everyday player's",
-                     Situational="a Situational player's", Backup="a Backup's", Ace="an Ace's", Starter="a Starter's",
-                     **{"Spot Starter": "a Spot Starter's"}, Closer="a Closer's", Relief="a Relief pitcher's")
+        # the role his playing time fits: "Everyday", "Ace", "less than Backup"
         return dict(games=games, expected=f"{st['level']} {st['role']}",
-                    earned=whose[names[e_]] if e_ < len(names) else "less than " + whose[names[-1]], use=use,
+                    earned=names[e_] if e_ < len(names) else "less than " + names[-1], use=use,
                     score=score, feel=feel, early=games < 15, happy=m["happy"], parts=m["parts"],
                     shares=m["shares"], on_block=m["on_block"], personality=m["personality"])
 

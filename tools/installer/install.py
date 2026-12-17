@@ -5804,32 +5804,75 @@ def save_editor_tool(frm, root, tk, ttk):
         hist = (e.save.get("history") or {}).get(k) or []
         hist = [h for h in hist if h["batter"] != pit]
         club = lambda t: (db_.club(db_.franchises[t]) if db_ and t < len(db_.franchises) else "")
-        if pit:
-            heads = ("Year", "Team", "G", "W", "L", "SV", "IP", "ERA", "SO", "BB")
+        # OPS+ and ERA+ against his league that season (not park-adjusted; the dynasty's seasons only: the real ones
+        # before it don't keep walks); the career's over his seasons when the history holds all of it
+        try:
+            norms = N_.league_norms(e.save.get("history") or {}, db_) if db_ else {}
+        except Exception:
+            norms = {}
 
-            def line(s):
+        def norm_of(h):
+            t_ = db_.franchises[h["team"]] if db_ and h["team"] < len(db_.franchises) else None
+            return norms.get((h["year"], int(db_.teams.get(t_, {}).get(4, -1)))) if t_ is not None else None
+
+        def plus(s, nm):
+            s = collections.Counter(s)
+            try:
+                v = (N_.era_plus(s, nm) if pit else N_.ops_plus(s, nm)) if nm else None
+            except Exception:
+                v = None
+            return "-" if v is None else v
+
+        if pit:
+            heads = ("Year", "Team", "G", "W", "L", "SV", "IP", "ERA", "ERA+", "SO", "BB")
+
+            def line(s, nm=None):
                 ip = s.get("outs", 0)
                 era = f"{9 * s.get('er', 0) * 3 / ip:.2f}" if ip else "-"
                 return (s.get("g", 0), s.get("w", 0), s.get("l", 0), s.get("sv", 0), f"{ip // 3}.{ip % 3}", era,
-                        s.get("so", 0), s.get("bb", 0))
+                        plus(s, nm), s.get("so", 0), s.get("bb", 0))
         else:
-            heads = ("Year", "Team", "G", "AB", "H", "HR", "RBI", "R", "SB", "AVG")
+            heads = ("Year", "Team", "G", "AB", "H", "HR", "RBI", "R", "SB", "AVG", "OPS+")
 
-            def line(s):
+            def line(s, nm=None):
                 ab = s.get("ab", 0)
                 avg = f"{s.get('h', 0) / ab:.3f}".lstrip("0") if ab else "-"
                 return (s.get("g", 0), ab, s.get("h", 0), s.get("hr", 0), s.get("rbi", 0), s.get("r", 0),
-                        s.get("sb", 0), avg)
+                        s.get("sb", 0), avg, plus(s, nm))
+
+        def career_norm(rows):
+            """the league's line weighted by his playing time each season, or None (a season without one)"""
+            tot, out = 0, collections.Counter()
+            for h in rows:
+                nm = norm_of(h)
+                if not nm:
+                    return None
+                st = h["stats"]
+                wt = st.get("outs", 0) if pit else st.get("ab", 0) + st.get("bb", 0) + st.get("sf", 0)
+                tot += wt
+                for q in ("obp", "slg", "era"):
+                    out[q] += nm[q] * wt
+            return {q: v / tot for q, v in out.items()} if tot else None
         tv = ttk.Treeview(p, columns=heads, show="headings", height=min(max(len(hist) + 1, 4), 14))
         for h_ in heads:
             tv.heading(h_, text=h_)
             tv.column(h_, width=96 if h_ == "Team" else 50, stretch=False, anchor="w" if h_ == "Team" else "center")
         for h in hist:
-            tv.insert("", "end", values=(h["year"], club(h["team"]), *line(h["stats"])))
+            tv.insert("", "end", values=(h["year"], club(h["team"]), *line(h["stats"], norm_of(h))))
         car = (e.save.get("careers") or {}).get("pit" if pit else "bat", {}).get(k)
         if car:
-            tv.insert("", "end", values=("Career", "", *line(car)))
+            whole = collections.Counter()
+            for h in hist:
+                whole.update(h["stats"])
+            q_ = "outs" if pit else "ab"
+            full = hist and whole[q_] == car.get(q_, 0)  # (his history is his whole career: its rate stats too)
+            tv.insert("", "end", values=("Career", "", *line(whole if full else car,
+                                                             career_norm(hist) if full else None)))
         tv.grid(row=0, column=0, sticky="w")
+        if hist:
+            ttk.Label(p, text=f"{'ERA+' if pit else 'OPS+'}: 100 is league average. Dynasty seasons only (the game's "
+                      "real seasons don't keep enough stats).", foreground="#555").grid(row=1, column=0, sticky="w",
+                                                                                    pady=(4, 0))
         if not hist and not car:
             ttk.Label(p, text="No big-league stats yet.", foreground="#555").grid(row=1, column=0, sticky="w")
         ttk.Button(f, text="Close", command=w.destroy).grid(row=2, column=0, sticky="e", pady=(10, 0))
