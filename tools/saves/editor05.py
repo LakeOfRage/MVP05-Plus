@@ -811,19 +811,7 @@ class Editor:
             if not is_p(slots[0]):
                 slots[0] = roles["SP"][0]
             x[b:b + 10] = bytes(slots)
-        # the role lists, rebuilt: (room bytes, count, the u32 after it, the active list) a role
-        p0 = at["SP"][0]
-        q = at["CP"][0] + at["CP"][1] + 8 + at["CP"][2]
-        area = bytearray()
-        for r, cap in zip(ROLES, self.ROLE_CAPS):
-            p, cap_, c = at[r]
-            sl = roles[r]
-            nxt = struct.unpack_from("<I", x, p + cap + 4)[0]
-            if r == "SP" and sl:
-                nxt = min(nxt, len(sl) - 1)
-            area += bytes((sl + [0] * cap)[:cap]) + struct.pack("<II", len(sl), nxt) + bytes(sl)
-        if bytes(area) != bytes(x[p0:q]):
-            self._splice(p0, q - p0, area)
+        self._write_roles(blk, roles)
         return True
 
     def _pairs(self, keys_a, keys_b, where, posf=None):
@@ -1352,16 +1340,22 @@ class Editor:
         self.changed.append(f"lineup {LINEUPS[which].lower()} set")
 
     def set_roles(self, club, roles):
-        """roles: {role: [keys]}, each as long as the club's role is now (lineups()["roles"]); pitchers on its 25,
-        each in one role at most"""
+        """roles: {role: [keys]}: the club's pitching staff. Five starters and a closer, the long relief (up to 3),
+        middle relief (up to 4) and setup (up to 2) as many as wanted: the role lists change length as they need
+        to (the save's later bytes move, as after a trade). Pitchers on its 25, each in one role at most; a pitcher
+        left out has no role (the game's saves have some)."""
         o, at = self._lineup_at(club)
         x = self.x
         keys = list(struct.unpack_from("<25I", x, o + 192))
         seen = []
-        for role, (p, cap, c) in at.items():
+        for role, cap in zip(ROLES, self.ROLE_CAPS):
             ks = roles.get(role, [])
-            if len(ks) != c:
-                raise EditError(f"{ROLE_NAMES[role]}: {c} pitcher{'s' if c != 1 else ''}, as the club has now")
+            if role == "SP" and len(ks) != 5:
+                raise EditError("the rotation takes five starters")
+            if role == "CP" and len(ks) != 1:
+                raise EditError("the staff takes one closer")
+            if len(ks) > cap:
+                raise EditError(f"{ROLE_NAMES[role]}: room for {cap}")
             for k in ks:
                 if k not in keys:
                     raise EditError(f"{self.name(k)} isn't on the club's 25")
@@ -1370,11 +1364,26 @@ class Editor:
             seen += ks
         if len(set(seen)) != len(seen):
             raise EditError("a pitcher can have one role")
-        for role, (p, cap, c) in at.items():
-            sl = [keys.index(k) for k in roles[role]]
-            x[p:p + cap] = bytes((sl + [0] * cap)[:cap])
-            x[p + cap + 8:p + cap + 8 + c] = bytes(sl)
+        self._write_roles(club, {r: [keys.index(k) for k in roles.get(r, [])] for r in ROLES})
         self.changed.append("pitching staff set")
+
+    def _write_roles(self, blk, slots):
+        """a roster block's five role lists rewritten from {role: [slot numbers]} (their lengths as given; the
+        SP's next starter kept, within the rotation)"""
+        o, at = self._lineup_at(blk)
+        x = self.x
+        p0 = at["SP"][0]
+        q = at["CP"][0] + at["CP"][1] + 8 + at["CP"][2]
+        area = bytearray()
+        for r, cap in zip(ROLES, self.ROLE_CAPS):
+            p, cap_, c = at[r]
+            sl = list(slots.get(r, []))
+            nxt = struct.unpack_from("<I", x, p + cap + 4)[0]
+            if r == "SP" and sl:
+                nxt = min(nxt, len(sl) - 1)
+            area += bytes((sl + [0] * cap)[:cap]) + struct.pack("<II", len(sl), nxt) + bytes(sl)
+        if bytes(area) != bytes(x[p0:q]):
+            self._splice(p0, q - p0, area)
 
     def _year(self):
         """the save's season (its first game's year; this year if it can't tell)"""

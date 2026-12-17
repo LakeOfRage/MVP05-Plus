@@ -6258,7 +6258,7 @@ def save_editor_tool(frm, root, tk, ttk):
     lchem = ttk.Label(ltop, text="", foreground="#555")
     lchem.pack(side="left", padx=(16, 0))
     lcols = ttk.Frame(lf)
-    lcols.grid(row=1, column=0, sticky="nw", pady=(8, 0))
+    lcols.grid(row=1, column=0, columnspan=2, sticky="nw", pady=(8, 0))
     ttk.Label(lcols, text="Batting order").grid(row=0, column=0, sticky="w")
     ltree = ttk.Treeview(lcols, columns=("n", "player", "pos", "mood"), show="headings", height=9,
                          selectmode="browse")
@@ -6280,17 +6280,17 @@ def save_editor_tool(frm, root, tk, ttk):
     lbenchb.pack(side="left", padx=(6, 0))
     lsave = ttk.Button(lbar, text="Save lineup", state="disabled")
     lsave.pack(side="right")
-    scol = ttk.Frame(lf)
-    scol.grid(row=1, column=1, sticky="nw", pady=(8, 0), padx=(20, 0))
-    ttk.Label(scol, text="Pitching staff").grid(row=0, column=0, sticky="w")
-    stree = ttk.Treeview(scol, columns=("role", "player", "next", "mood"), show="headings", height=14,
+    # (the staff beside the lineup in one grid: its list as tall as the order and the bench together, both rows of
+    # buttons on one line)
+    ttk.Label(lcols, text="Pitching staff").grid(row=0, column=1, sticky="w", padx=(20, 0))
+    stree = ttk.Treeview(lcols, columns=("role", "player", "next", "mood"), show="headings", height=10,
                          selectmode="browse")
     for c_, t_, w_ in (("role", "Role", 46), ("player", "Pitcher", 160), ("next", "", 72), ("mood", "Mood", 46)):
         stree.heading(c_, text=t_)
         stree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
-    stree.grid(row=1, column=0, sticky="w")
-    sbar = ttk.Frame(scol)
-    sbar.grid(row=2, column=0, sticky="we", pady=(8, 0))
+    stree.grid(row=1, column=1, rowspan=3, sticky="nsw", padx=(20, 0))
+    sbar = ttk.Frame(lcols)
+    sbar.grid(row=4, column=1, sticky="we", pady=(8, 0), padx=(20, 0))
     snextb = ttk.Button(sbar, text="Set as next starter", state="disabled")
     snextb.pack(side="left")
     sswapb = ttk.Button(sbar, text="Swap roles \u25be")
@@ -6312,9 +6312,9 @@ def save_editor_tool(frm, root, tk, ttk):
             btree.insert("", "end", iid=str(i), values=(lst_["names"].get(k, "?"), lst_["pos"].get(k, ""),
                                                          mood.get(k, "")))
         for i, (role, k) in enumerate(lst_["staff"]):
-            stree.insert("", "end", iid=str(i), values=(role, lst_["names"].get(k, "?"),
-                                                         NEXT if role.startswith("SP") and k == lst_["next"] else "",
-                                                         mood.get(k, "")))
+            stree.insert("", "end", iid=str(i), values=(role, lst_["names"].get(k, "?") if k else "(open)",
+                                                         NEXT if k and role.startswith("SP") and k == lst_["next"]
+                                                         else "", mood.get(k, "") if k else ""))
         snextb.configure(state="disabled")
 
     def lfill(*_, keep=None):
@@ -6340,10 +6340,12 @@ def save_editor_tool(frm, root, tk, ttk):
         order = [[k, pos] for k, pos in L["lineups"][which]]
         used = {k for k, _ in order}
         staff = []
-        for role in E.ROLES:
+        for role, cap in zip(E.ROLES, E.Editor.ROLE_CAPS):
             ks = L["roles"][role]
             staff += [[f"{role} {j + 1}" if role == "SP" else role, k] for j, k in enumerate(ks)]
-        placed = {k for _, k in staff}
+            if role != "SP":  # (the room left: open spots a pitcher can be moved into, as the game shows them)
+                staff += [[role, None] for _ in range(cap - len(ks))]
+        placed = {k for _, k in staff if k}
         staff += [["—", k] for k in sorted((k for k in keys if pit[k] and k not in placed), key=e.name)]
         sp = L["roles"]["SP"]
         lst_.update(keys=keys, names={k: e.name(k) for k in keys}, pos=prim, pit=pit, club=club, which=which,
@@ -6399,6 +6401,9 @@ def save_editor_tool(frm, root, tk, ttk):
     def staff_swap(i, j):
         """two pitchers trade roles (the next start goes with the spot: the new starter there starts next)"""
         S_ = lst_["staff"]
+        for a_, b_ in ((i, j), (j, i)):  # (the rotation and the closer stay full: an open spot can't go there)
+            if not S_[b_][1] and S_[a_][0].split()[0] in ("SP", "CP"):
+                return say("The rotation takes five starters and one closer: swap him with a pitcher instead.")
         nxt = next((n for n, (r, k) in enumerate(S_) if r.startswith("SP") and k == lst_["next"]), None)
         S_[i][1], S_[j][1] = S_[j][1], S_[i][1]
         if nxt is not None:
@@ -6490,8 +6495,9 @@ def save_editor_tool(frm, root, tk, ttk):
 
     def staff_items(sm, i):
         for j, (r_, k_) in enumerate(lst_["staff"]):
-            if j != i:
-                sm.add_command(label=f"{lst_['names'].get(k_, '?')} ({r_})", command=lambda j=j: staff_swap(i, j))
+            if j != i and (k_ or lst_["staff"][i][1]):
+                sm.add_command(label=f"{lst_['names'].get(k_, '?') if k_ else '(open)'} ({r_})",
+                               command=lambda j=j: staff_swap(i, j))
 
     def lmenu(m, i):
         if lst_["order"][i][1] == "P":
@@ -6525,7 +6531,7 @@ def save_editor_tool(frm, root, tk, ttk):
             return
         i = int(sel[0])
         role, k = lst_["staff"][i]
-        if role.startswith("SP") and k != lst_["next"]:
+        if k and role.startswith("SP") and k != lst_["next"]:
             lst_.update(next=k)
             lrender()
             stree.selection_set(str(i))
@@ -6536,7 +6542,7 @@ def save_editor_tool(frm, root, tk, ttk):
         ok = False
         if sel:
             role, k = lst_["staff"][int(sel[0])]
-            ok = role.startswith("SP") and k != lst_["next"]
+            ok = bool(k) and role.startswith("SP") and k != lst_["next"]
         snextb.configure(state="normal" if ok else "disabled")
 
     lposb.configure(command=lambda: post_under(lposb, ltree, pos_items, "a hitter in the batting order"))
@@ -6555,8 +6561,9 @@ def save_editor_tool(frm, root, tk, ttk):
 
     def smenu(m, i):
         role, k = lst_["staff"][i]
-        m.add_command(label="Player card...", command=lambda: player_card(k))
-        if role.startswith("SP") and k != lst_["next"]:
+        if k:
+            m.add_command(label="Player card...", command=lambda: player_card(k))
+        if k and role.startswith("SP") and k != lst_["next"]:
             m.add_command(label="Set as next starter", command=set_next)
         sm = tk.Menu(m, tearoff=0)
         staff_items(sm, i)
@@ -6580,7 +6587,7 @@ def save_editor_tool(frm, root, tk, ttk):
     def ssave_go():
         roles = {r_: [] for r_ in E.ROLES}
         for role, k in lst_["staff"]:
-            if role != "—":
+            if role != "\u2014" and k:
                 roles[role.split()[0]].append(k)
         try:
             e = editor()
