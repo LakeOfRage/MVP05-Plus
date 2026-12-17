@@ -5528,8 +5528,8 @@ def save_editor_tool(frm, root, tk, ttk):
     csave.configure(command=csave_go)
 
     # ---- trade ---------------------------------------------------------------------------------------------------
-    # (two big-league clubs, up to three players a side; hitters for hitters and pitchers for pitchers, each taking
-    # the other's roster spot; into the game's trade log, so the game and League News have it as a trade)
+    # (two organizations, up to three players a side from any level, each taking the other's roster spot; into the
+    # game's trade log, so the game and League News have it as a trade)
     xf = ttk.Frame(book, padding=10)
     book.add(xf, text="Trade")
     xsides = []
@@ -5538,14 +5538,23 @@ def save_editor_tool(frm, root, tk, ttk):
         side = ttk.Frame(xf)
         side.grid(row=0, column=c, sticky="nw", padx=(0, 16))
         club = tk.StringVar()
-        cbox = ttk.Combobox(side, textvariable=club, state="readonly", width=22)
-        cbox.pack(anchor="w")
-        lst = tk.Listbox(side, height=14, width=30, selectmode="multiple", exportselection=False)
+        top_ = ttk.Frame(side)
+        top_.pack(anchor="w")
+        cbox = ttk.Combobox(top_, textvariable=club, state="readonly", width=16)
+        cbox.pack(side="left")
+        lvl = tk.StringVar()
+        lbox = ttk.Combobox(top_, textvariable=lvl, state="readonly", width=16)
+        lbox.pack(side="left", padx=(6, 0))
+        lst = tk.Listbox(side, height=14, width=34, selectmode="multiple", exportselection=False)
         lst.pack(anchor="w", pady=(4, 0))
-        xsides.append(dict(club=club, box=cbox, lst=lst, keys=[]))
+        picked_l = ttk.Label(side, text="", foreground="#555", wraplength=260, justify="left")
+        picked_l.pack(anchor="w", pady=(2, 0))
+        # (picks kept across levels: a big-leaguer and a prospect can go in one trade)
+        xsides.append(dict(club=club, box=cbox, lvl=lvl, lbox=lbox, lst=lst, keys=[], blocks=[], picked=[],
+                           picked_l=picked_l))
     ttk.Label(xf, foreground="#666", wraplength=560, justify="left", text=(
-        "Pick the same number of players a side, up to three. Each takes the roster spot of one going the other "
-        "way. When hitters go for pitchers, each club's pitching staff and lineups are filled in from its own "
+        "Pick the same number of players a side, up to three, from any of the club's levels. Each takes the "
+        "roster spot of one going the other way (a prospect for a big-leaguer swaps levels with him). When hitters go for pitchers, each club's pitching staff and lineups are filled in from its own "
         "players: check them in the Lineups tab or the game. (In a roster save, hitters go for hitters and "
         "pitchers for pitchers.)")).grid(
         row=1, column=0, columnspan=2, sticky="w", pady=(6, 0))
@@ -5562,23 +5571,69 @@ def save_editor_tool(frm, root, tk, ttk):
         db_ = database()
         return [db_.club(k) for k in db_.franchises[:30]] if db_ else []
 
+    def xlevels(i):
+        """the club's levels in the level box: its big-league club and, in a dynasty or owner mode, its farm
+        teams"""
+        sd = xsides[i]
+        names = xclubs()
+        sd["blocks"], labels = [], []
+        sd["picked"] = []
+        if sd["club"].get() in names:
+            c_ = names.index(sd["club"].get())
+            sd["blocks"], labels = [c_], ["Big leagues"]
+            try:
+                e, db_ = editor(), database()
+                if not e.rosters:
+                    teams = e.team_keys()
+                    for f_ in e.farm(c_, db_):
+                        lv = db_.levels.get(teams[f_], "")
+                        nm = db_.club(teams[f_]).replace("?", "")
+                        sd["blocks"].append(f_)
+                        labels.append(f"{lv} {nm}".strip() or "Farm team")
+            except Exception:
+                pass
+        sd["lbox"].configure(values=labels)
+        sd["lvl"].set(labels[0] if labels else "")
+        xfill(i)
+
+    def xpicked(i):
+        sd = xsides[i]
+        try:
+            e = editor()
+            sd["picked_l"].configure(text=("Picked: " + ", ".join(e.name(k) for k in sd["picked"]))
+                                     if sd["picked"] else "")
+        except Exception:
+            sd["picked_l"].configure(text="")
+
     def xfill(i):
         sd = xsides[i]
         sd["lst"].delete(0, "end")
         sd["keys"] = []
-        names = xclubs()
-        if sd["club"].get() not in names:
-            return
+        labels = list(sd["lbox"].cget("values") or ())
+        if not sd["blocks"] or sd["lvl"].get() not in labels:
+            return xpicked(i)
+        blk = sd["blocks"][labels.index(sd["lvl"].get())]
         try:
             e = editor()
-            keys = [k for k in e.roster(names.index(sd["club"].get())) if k and k != 0xFFFFFFFF]
+            keys = [k for k in e.roster(blk) if k and k != 0xFFFFFFFF]
         except Exception as ex:
             return say(f"Can't read that save: {ex}", "#a33")
         pos = lambda k: E.PRIMARY.get(e.positions(k)[0], "")
         keys.sort(key=lambda k: (e.positions(k)[0] in E.PITCHER, e.positions(k)[0], e.name(k)))
         sd["keys"] = keys
-        for k in keys:
+        for j, k in enumerate(keys):
             sd["lst"].insert("end", f"{pos(k):3s}  {e.name(k)}")
+            if k in sd["picked"]:
+                sd["lst"].selection_set(j)
+        xpicked(i)
+
+    def xpick(i):
+        """the list's picks into the side's picks (others, from other levels, kept)"""
+        sd = xsides[i]
+        here = set(sd["keys"])
+        now = [sd["keys"][j] for j in sd["lst"].curselection()]
+        sd["picked"] = [k for k in sd["picked"] if k not in here] + now
+        xpicked(i)
 
     def xload():
         names = xclubs()
@@ -5586,12 +5641,12 @@ def save_editor_tool(frm, root, tk, ttk):
             sd["box"].configure(values=names)
             if sd["club"].get() not in names and names:
                 sd["club"].set(names[i])
-            xfill(i)
+            xlevels(i)
 
     def xjudge_update(*_):
         """how each club, if the CPU ran it, would judge the trade (the game's own check, with Fair Trades on)"""
         names = xclubs()
-        picks = [[sd["keys"][j] for j in sd["lst"].curselection()] for sd in xsides]
+        picks = [list(sd["picked"]) for sd in xsides]
         if not picks[0] or not picks[1]:
             return xjudge.configure(text="")
         try:
@@ -5617,16 +5672,18 @@ def save_editor_tool(frm, root, tk, ttk):
         xjudge.configure(text="If the CPU ran them (with Fair Trades on):\n" + "\n".join(lines))
 
     for i, sd in enumerate(xsides):
-        sd["box"].bind("<<ComboboxSelected>>", lambda _, i=i: (xfill(i), xjudge_update()))
-        sd["lst"].bind("<<ListboxSelect>>", xjudge_update)
+        sd["box"].bind("<<ComboboxSelected>>", lambda _, i=i: (xlevels(i), xjudge_update()))
+        sd["lbox"].bind("<<ComboboxSelected>>", lambda _, i=i: xfill(i))
+        sd["lst"].bind("<<ListboxSelect>>", lambda _, i=i: (xpick(i), xjudge_update()))
 
     def xtrade():
         names = xclubs()
-        picks = [[sd["keys"][j] for j in sd["lst"].curselection()] for sd in xsides]
+        picks = [list(sd["picked"]) for sd in xsides]
         try:
             e = editor()
             a, b = (names.index(sd["club"].get()) for sd in xsides)
-            e.trade(a, picks[0], b, picks[1], database().franchises)
+            db_ = database()
+            e.trade(a, picks[0], b, picks[1], db_.franchises, db=None if e.rosters else db_)
             e.write(root, "Save Editor - trade")
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
