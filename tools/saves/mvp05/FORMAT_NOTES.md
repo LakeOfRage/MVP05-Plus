@@ -373,13 +373,25 @@ and the filler after it is `BB` at even and `55` at odd payload offsets. Checksu
 
 ## Player mood (the Current Contract screen)
 
-The screen's face, status ("MLB Everyday", "AA Ace" ...) and two sentences (the contract, the playing time) aren't
-stored. Checked against 88 players' screens in the 2007-07-31 Royals dynasty save: no bit field of the player records
-(table 8), the 3250-row tables (9-15) or region 16's per-player tables follows the contract or playing-time sentence
-or the status. The playing-time sentence follows a player's at-bats (or innings) a game against his role: the
-"not at all happy" and "really unhappy" players are regulars getting well under a regular's at-bats and relievers
-who've barely pitched. The contract sentence doesn't follow pay against value (Greinke, $3.8M, "paid what he's worth";
-Webb, $2.8M, "vastly underpaid"), so League News doesn't guess at it.
+The screen's status ("MLB Everyday", "AA Ace" ...) is the player record's f32 (the game's player field 0x32, read for
+the screen at 0x208A95): a hitter's is league * 4 + (0 Indispensable, 1 Everyday, 2 Situational, 3 Backup), a
+pitcher's league * 5 + (0 Ace, 1 Starter, 2 Spot Starter, 3 Closer, 4 Relief), league 0 MLB, 1 AAA, 2 AA, 3 A (the
+names are FEENG.LOC 0x3F47-0x3F4E, 0x4E3F; leagues 0x3FB7-0x3FB9, 0x5A1A). Checked against 86 of the 88 screens of the
+2007-07-31 Royals save (the 86th, Harvey, f32 Situational, the screen Everyday). An earlier pass missed it.
+
+Happiness (default.xbe; the debug lines DBGHAPPY1-7 at 0x23E8E8 name the parts): four parts, individual, team, role
+and contract, each out of 25, weighted by a blend of [0.2, 0.2, 0.2, 0.4] and one of four rows at 0x636098.
+- Role (0x45FBA0): the status he expects (f32) against the one his playing time earns, on the same scale. Before 15
+  games, 13. A hitter's (0x45FA40) is from his plate appearances a team game: over 4.2 Indispensable, 3.5 Everyday,
+  2.65 Situational, 1.35 Backup; under that, a league down after 20 games. A pitcher's (0x45FAD0): in the rotation,
+  Ace if his starts keep up (1, 4, 8 ... 32 by each 20 games, 0x5AF174), else Starter; out of it, Starter, then Spot
+  Starter by starts (0x5AF17D, 0x5AF186), Closer at 0.2 a game of two finishing stats (7 and 8), then Relief by
+  appearances (0x5AF18F), and below. Earned Indispensable/Everyday or Ace/Starter: 24 whatever he expects; else
+  expected - earned: 2 or more 24, 1 18, 0 13, -1 8, -2 or less 0. The batting order doesn't count.
+- Team (0x45F910): the club's winning percentage in buckets (.600 .550 .500 .475 .425 .375, 0x6360E8) by his star
+  level (rows at 0x5AF10C).
+- Individual and contract: not worked out yet. The contract sentence doesn't follow pay against value (Greinke,
+  $3.8M, "paid what he's worth"; Webb, $2.8M, "vastly underpaid").
 
 ## Fielding / Running ratings (the Edit Player screen)
 
