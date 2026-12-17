@@ -5620,7 +5620,7 @@ def save_editor_tool(frm, root, tk, ttk):
     def smenu(m, i):
         role, k = lst_["staff"][i]
         if role.startswith("SP") and k != lst_["next"]:
-            m.add_command(label="Make him the next to start", command=lambda: (lst_.update(next=k), lrender(),
+            m.add_command(label="Set as next starter", command=lambda: (lst_.update(next=k), lrender(),
                                                                               stree.selection_set(str(i))))
         sm = tk.Menu(m, tearoff=0)
         for j, (r_, k_) in enumerate(lst_["staff"]):
