@@ -2246,41 +2246,38 @@ TWEAKS = {
           "Much longer (200%): a 20-day injury lasts 40 days": 200,
           "Longest (300%): a 20-day injury lasts 60 days": 300}),
         ("playing_time_hitters", "Hitters' playing time",
-         "The plate appearances a team game a hitter needs to count as Indispensable / Everyday / Situational / "
-         "Backup. He's happy with his role at his status's or better (Everyday or better always is). The Save "
-         "Editor's Contract tab shows each player's.",
-         {"MVP 05 Default: 4.2 / 3.5 / 2.65 / 1.35": 100,
-          "Rounded down: 4.0 / 3.0 / 2.0 / 1.0": 1,
-          "Bench friendly: 3.5 / 2.5 / 1.5 / 0.5": 2,
-          "Strict: 4.4 / 3.8 / 3.0 / 1.5": 3,
+         "How many times a hitter has to bat a game to be happy with his role. A starter bats about 4 times a "
+         "game. The game's own: Indispensable 4.2, Everyday 3.5, Situational 2.65, Backup 1.35.",
+         {"MVP 05 Default: Everyday bats 3.5 times a game": 100,
+          "Rounded down: Everyday bats 3 times a game": 1,
+          "Bench friendly: Everyday bats 2.5 times a game": 2,
+          "Strict: Everyday bats 3.8 times a game": 3,
           "Custom...": 0}),
         ("playing_time_pitchers", "Pitchers' playing time",
-         "What a pitcher needs by his club's 40th game (about as much again for every 40 after): starts for a starter "
-         "in the rotation to count as an Ace, innings for a reliever to count as Relief.",
+         "How much a pitcher has to pitch to be happy with his role, by his club's 40th game (and as much again "
+         "every 40 games): starts for an Ace, innings for a reliever.",
          {"Much easier: Ace 4 starts, reliever 9 innings": 50,
           "Easier: Ace 6 starts, reliever 13 innings": 75,
           "MVP 05 Default: Ace 8 starts, reliever 17 innings": 100,
           "Harder: Ace 10 starts, reliever 21 innings": 125,
           "Custom...": 0}),
         ("playing_time_closers", "Closers' playing time",
-         "Experimental. How often a closer needs a save chance (a save or a blown save) to count as a Closer. By "
-         "default, one every 5 games; under that he counts as Relief. Changes the game's own check through "
-         "MVP05-Plus.",
+         "Experimental. How often a closer needs a save chance (a save or a blown save) to be happy as a Closer. "
+         "Fewer and he counts as a reliever.",
          {"MVP 05 Default: a save chance every 5 games": 20,
           "Easier: a save chance every 7 games": 14,
           "Much easier: a save chance every 10 games": 10,
           "Harder: a save chance every 4 games": 25}),
         ("chemistry_effect", "Team chemistry's effect",
-         "How much your club's team chemistry moves its players' ratings in each game it plays. The game's own Team "
-         "Chemistry Effect option has to be on. At chemistry 100 your club is that much better and the other club "
-         "that much worse; at 0 the other way round; at 50 nothing.",
+         "How much your club's team chemistry changes its ratings in its games: good chemistry helps, bad hurts, "
+         "50 does nothing. Needs the game's own Team Chemistry Effect option on.",
          {"Off: chemistry doesn't count": 0,
           "Half: up to 3.5%": 50,
           "MVP 05 Default: up to 7%": 100,
           "Strong: up to 10.5%": 150,
           "Double: up to 14%": 200}),
-        ("happiness_debug", None, "Show the game's happiness numbers on the Current Contract screen and log team "
-                                  "chemistry daily (happiness-log.csv)", None),
+        ("happiness_debug", None, "Show happiness numbers on the Current Contract screen and log team chemistry "
+                                  "(happiness-log.csv)", None),
         ("dev_speed", "Player development",
          "The chance a player's ratings go up in the off-season, by his age and star level. By default, a "
          "25-year-old 3-star has a 60% chance, and 3-stars and better always go up until 23.",
@@ -2493,8 +2490,8 @@ def adjustments_tool(group, heading, about):
             import news05 as N_
             if key == "playing_time_hitters":
                 v = [saved.get(k) for k in N_.PT_CUSTOM_HIT]
-                return "Custom: " + " / ".join(f"{x / 100:.2f}"[:-1] if x % 10 == 0 else f"{x / 100:.2f}"
-                                               for x in v) if all(v) else "Custom..."
+                return "Custom: bats " + " / ".join(f"{x / 100:.2f}"[:-1] if x % 10 == 0 else f"{x / 100:.2f}"
+                                                    for x in v) + " a game" if all(v) else "Custom..."
             v = [saved.get(k) for k in N_.PT_CUSTOM_PIT]
             return f"Custom: Ace {v[0]} starts, reliever {v[3] + 1} innings" if all(v) else "Custom..."
 
@@ -2534,16 +2531,16 @@ def playing_time_window(parent, root, tk, ttk, key, saved_cb, cancel_cb):
     if hit:
         keys, names = N_.PT_CUSTOM_HIT, ("Indispensable", "Everyday", "Situational", "Backup")
         now = [cfg.get(k, round(d * 100)) / 100 for k, d in zip(keys, N_.PA_MARKS)]
-        about = ("Plate appearances a team game a hitter needs to count as each. The game's own: 4.2, 3.5, 2.65 and "
-                 "1.35. A regular gets about 4.2.")
+        about = ("How many times a hitter has to bat a game to be happy at each status. The game's own: 4.2, 3.5, "
+                 "2.65 and 1.35. A starter bats about 4 times a game.")
         rng, step, fmt = (0.0, 6.0), 0.05, "%.2f"
     else:
         keys = N_.PT_CUSTOM_PIT
         names = ("Ace: starts in the rotation", "Starter: starts out of it", "Spot Starter: starts",
                  "Relief: more innings than")
         now = [cfg.get(k, t[2]) for k, t in zip(keys, N_.PT_MARKS)]
-        about = ("What a pitcher needs by his club's 40th game, and about as much again for every 40 after. The "
-                 "game's own: 8, 7 and 3 starts, and more than 16 innings.")
+        about = ("What a pitcher needs by his club's 40th game (and as much again every 40 games). The game's "
+                 "own: 8, 7 and 3 starts, and more than 16 innings.")
         rng, step, fmt = (1, 60), 1, "%.0f"
     ttk.Label(f, text=about, wraplength=360, justify="left", foreground="#555").grid(row=0, column=0, columnspan=2,
                                                                                     sticky="w", pady=(0, 8))
