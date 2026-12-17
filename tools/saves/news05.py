@@ -1659,6 +1659,36 @@ def contract_ask(value, code, pay_step, signed, personality):
     return dict(ask=dollars(a), least=(dollars(least[0]), dollars(least[1])), price=dollars(price))
 
 
+# How a CPU club judges a trade offered to it (default.xbe 0x495350, with Fair Trades on: 0x496710)
+def trade_value(value, pay_step, age, star, tier):
+    """One player's worth to a CPU club in a trade (0x44E380): his value (contract_value) squared counts most, then
+    his pay (cheaper is better), his age (younger is better, from 19) and his star level. tier: the CPU club's payroll
+    tier (team record field 0x36, team_tier_payroll, 0-5): a big-payroll club (0) leans on value, a small one (5)
+    cares twice as much about pay and age."""
+    k = (5 - tier) * 0.2
+    w = 0.1 - 0.05 * k
+    return (w * (1 - (pay_step + 1) / 256) + w * (1 - (age - 19) * 0.04) + value * value * (0.7 + 0.1 * k)
+            + star * 0.25 * 0.05)
+
+
+def cpu_takes_trade(gets, gives):
+    """Whether a CPU club takes a trade (0x495350 returning 9): gets/gives lists of dict(worth (trade_value),
+    on_block (on the CPU club's trading block), injured). dict(ok, gain, loss, why). More players on one side than
+    the other also costs the side taking more a roster spot (the first player on its list x 0.8, 1.35 or 0.55): not
+    counted here (the Save Editor's trades are even)."""
+    if not gets or not gives:
+        return dict(ok=False, gain=0, loss=0, why="empty")
+    if any(p.get("injured") for p in gets + gives):
+        return dict(ok=False, gain=0, loss=0, why="injured")
+    gain = sum(p["worth"] for p in gets)
+    loss = sum(p["worth"] - (0.05 if p.get("on_block") else 0) for p in gives)
+    if gain - loss <= -0.03:
+        return dict(ok=False, gain=gain, loss=loss, why="value")
+    if (len(gets) > 1 or len(gives) > 1) and max(p["worth"] for p in gives) > max(p["worth"] for p in gets) + 0.1:
+        return dict(ok=False, gain=gain, loss=loss, why="best player")
+    return dict(ok=True, gain=gain, loss=loss, why="")
+
+
 def player_mood(save, k, marks=(100, 100, 0.2)):
     """How the game sees a big-leaguer's happiness, from the save (read_save): dict(games, code (his status), pitcher,
     earned, use (his numbers: pa, starts, chances, innings), score (role, 0-24), happy (0-100), parts {individual,

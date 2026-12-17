@@ -461,7 +461,28 @@ all): four parts, individual, team, role and contract, each scored out of 25 (24
   0 team_mlb, 1 team_aaa, 2 team_aa, 3 team_a, 4 mlb_manager, 5 minors_manager, 6-13 its coaches, scouts and
   trainer, 14 is_franchise, 15 numyearsin, 16 tieratstart, 17 dailytrade, 18 cpu_accepted_trades (counted at
   0x495C00 when a CPU club takes a trade), 19 tradecount, 20 spring, 21 budget (s21), 22-25 penalty1-4, 26-33
-  frangoal1-8, 34 completekeygoals. How a CPU club judges a trade isn't worked out yet.
+  frangoal1-8, 34 completekeygoals.
+- How a CPU club judges a trade offered to it (0x496710 -> 0x495350, which returns 9 to take it). Only with the
+  dynasty's Fair Trades option on ([[db+4]+0x1E0]); with it off, any trade that leaves both organizations legal
+  (0x45E090) goes through. The trade record: side 0 (the offer, the user) players at +4 (count byte +0x10, club
+  +0x14), side 1 (the CPU) at +0x18 (count +0x24, club +0x28). In order, the first that fails gives the code:
+  0 a side offers nobody; 1 a player in it is injured (his f1E); 2 0x1C0420 (not worked out); 3 with Budgets on
+  ([[db+4]+0x1E4]) a club would go over its budget room (0x1C1090) with the pay coming in less the pay going out;
+  4 not enough value; 5 its best player for less. The value: each player's worth (0x44E380, from his record in the
+  club's list built by 0x4928C0, 52 bytes from +0x50: key, value 0x1BFC20, age (days since birth / 365), pay
+  (0x1AC660 of f18), f19, star f16, ...), with the CPU club's payroll tier s (the team record's field 0x36, word 3
+  bits 26-28, team_tier_payroll 0-5) and k = (5 - s) / 5:
+    worth = w x (1 - pay / top pay) + w x (1 - 0.04 x (age - 19)) + value^2 x (0.7 + 0.1 k) + 0.0125 x star,
+    w = 0.1 - 0.05 k.
+  It sums what it gets and what it gives (less 0.05 for each of its own players on its trading block, the three
+  keys at its team record +0x1D4). A side taking more players than it sends also gives up a roster spot: the first
+  player on its own list x 0.8 (one for two), 1.35 (one for three) or 0.55 (two for three), added to what it gives
+  (for the CPU) or to what it gets (for the other side). It takes the trade when what it gets less what it gives is
+  over -0.03, but with more than one player on a side only if the best it gives (before the trading block's 0.05) is
+  no more than 0.1 over the best it gets. `news05.trade_value`, `cpu_takes_trade`; the Save Editor's Trade tab.
+  The dynasty options by their storage at [db+4]: 0x1DC CPU Initiated Trades, 0x1E0 Fair Trades, 0x1E4 Budgets,
+  0x1EC Financial Advisor, 0x1F0 Rained Out Games, 0x1F4 Energy Level Effect, 0x1F8 Team Chemistry Effect (the
+  options menu's order at 0x4F30C0, 0x1E0 and 0x1E4 from their uses here).
 - EA's debug menu (strings at 0x5BB2CC on) also fakes the owner mode's owner rating, payroll, fan happiness and the
   attendance of each part of the park (luxury boxes, outfield, field, upper and lower deck); those formulas aren't
   worked out yet.

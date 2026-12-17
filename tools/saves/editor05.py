@@ -1280,6 +1280,30 @@ class Editor:
         self.changed.append(f"{self.name(k)}: happy with his deal" if (pay, years, role) == (2, 2, 2) else
                             f"{self.name(k)}: how he feels about his deal set")
 
+    def cpu_view(self, club, gets, gives):
+        """how big-league club 0-29, as the CPU, would judge a trade offered to it (N.cpu_takes_trade, the game's
+        own with Fair Trades on): it gets the keys gets and gives the keys gives. Adds each player's worth
+        {key: worth}"""
+        games = self.save.get("games") or []
+        played = [g["day"] for g in games if g["played"]]
+        today = max(played) if played else (min(g["day"] for g in games) - 1 if games else 0)
+        tier = (struct.unpack_from("<I", self.x, TEAMS_AT + 60 * club + 12)[0] >> 26) & 7
+        block = set(N._trade_blocks(bytes(self.x)).get(club, []))
+
+        def one(k):
+            r = _record(self.x, self._row(k))[1]
+            f = _fields(r)
+            b = (int.from_bytes(r, "little") >> 304) & 0x7FFF
+            age = (today - b) // 365 if b and today else 27
+            a = self.asking(k)
+            worth = N.trade_value(a["value"] if a else 0, f["f18"], age, f["f16"], tier)
+            return dict(key=k, worth=worth, on_block=k in block, injured=bool(f["f1E"]))
+        g, v = [one(k) for k in gets], [one(k) for k in gives]
+        out = N.cpu_takes_trade(g, v)
+        out["worth"] = {p["key"]: p["worth"] for p in g + v}
+        out["tier"] = tier
+        return out
+
     def asking(self, k):
         """what he'd ask for if his contract were talked now (N.contract_ask): dict(ask, least (lowest, highest),
         price, value). Only the money: the years and the role he'd want come from a table the save doesn't have"""

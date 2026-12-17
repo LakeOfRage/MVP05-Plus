@@ -44,6 +44,8 @@ def run(src):
         callup=up in e2.roster(KC) and down in e2.roster(fm[0]))
     a_=e2.asking(k); pa_=e2.asking(g)
     checks["asking"]=bool(a_ and pa_) and a_["ask"]>=9_000_000 and a_["least"][0]<=a_["least"][1]<=a_["ask"] and 0<pa_["value"]<=1
+    cv=e2.cpu_view(KC,[a[0]],[b[0]])
+    checks["cpu_view"]=(set(cv)>={"ok","gain","loss","why","worth"} and all(0<w<2 for w in cv["worth"].values()))
     p_=os.path.join(d,"r.csv"); e2.export_csv(p_); checks["csv"]=len(open(p_).readlines())>3000
     if dyn:
         s=N.read_save(out); s["ledger"]={}; news=N.build(s, db); checks["news"]=bool(news["stories"])

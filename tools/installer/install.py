@@ -5521,6 +5521,8 @@ def save_editor_tool(frm, root, tk, ttk):
         "Pick up to three players a side. Hitters go for hitters and pitchers for pitchers, and each takes the other's "
         "spot in the lineup or rotation: check your lineups in the game.")).grid(
         row=1, column=0, columnspan=2, sticky="w", pady=(6, 0))
+    xjudge = ttk.Label(xf, text="", foreground="#555", wraplength=560, justify="left")
+    xjudge.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
     xbar = ttk.Frame(xf)
     xbar.grid(row=2, column=0, columnspan=2, sticky="we", pady=(8, 0))
     xgo = ttk.Button(xbar, text="Make trade")
@@ -5556,8 +5558,37 @@ def save_editor_tool(frm, root, tk, ttk):
                 sd["club"].set(names[i])
             xfill(i)
 
+    def xjudge_update(*_):
+        """how each club, if the CPU ran it, would judge the trade (the game's own check, with Fair Trades on)"""
+        names = xclubs()
+        picks = [[sd["keys"][j] for j in sd["lst"].curselection()] for sd in xsides]
+        if not picks[0] or not picks[1]:
+            return xjudge.configure(text="")
+        try:
+            e = editor()
+            ab = [names.index(sd["club"].get()) for sd in xsides]
+            lines = []
+            for i in (0, 1):
+                v = e.cpu_view(ab[i], picks[1 - i], picks[i])
+                who = xsides[i]["club"].get()
+                if v["ok"]:
+                    lines.append(f"The {who} would take it: they'd get {v['gain']:.2f} in trade value for "
+                                 f"{v['loss']:.2f}.")
+                elif v["why"] == "injured":
+                    lines.append(f"The {who} wouldn't: the game won't trade an injured player.")
+                elif v["why"] == "value":
+                    lines.append(f"The {who} wouldn't: they'd get {v['gain']:.2f} in trade value for "
+                                 f"{v['loss']:.2f}.")
+                else:
+                    lines.append(f"The {who} wouldn't: they'd give up the best player in it without getting one "
+                                 "nearly as good back.")
+        except Exception:
+            return xjudge.configure(text="")
+        xjudge.configure(text="If the CPU ran them (with Fair Trades on):\n" + "\n".join(lines))
+
     for i, sd in enumerate(xsides):
-        sd["box"].bind("<<ComboboxSelected>>", lambda _, i=i: xfill(i))
+        sd["box"].bind("<<ComboboxSelected>>", lambda _, i=i: (xfill(i), xjudge_update()))
+        sd["lst"].bind("<<ListboxSelect>>", xjudge_update)
 
     def xtrade():
         names = xclubs()
