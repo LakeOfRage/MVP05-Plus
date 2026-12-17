@@ -1710,6 +1710,20 @@ def playing_time_marks(root):
     return hit, pit, closers
 
 
+def chemistry_effect(root):
+    """the Dynasty Adjustments' chemistry_effect: the most team chemistry moves a club's ratings in a game, in percent
+    (7 the game's)"""
+    try:
+        with open(os.path.join(root, "mvp05-settings.toml"), encoding="utf-8") as f:
+            for line in f:
+                m = re.match(r"\s*chemistry_effect\s*=\s*(\d+)", line)
+                if m:
+                    return 7 * int(m.group(1)) / 100
+    except (OSError, TypeError):
+        pass
+    return 7.0
+
+
 def status_name(code, pitcher):
     names = STATUS_PIT if pitcher else STATUS_HIT
     q, r = divmod(code, len(names))

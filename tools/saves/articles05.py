@@ -2483,8 +2483,8 @@ def clubhouse_line(x, seed, user=None):
                f"{ch[worst]}.",
                f"The {x.club(best)} have the league's best team chemistry (about {ch[best]}); the {x.club(worst)} "
                f"have the worst ({ch[worst]}).")
-    if user in ch and user not in (best, worst):
-        eff = (ch[user] - 50) / 50 * 7
+    if user in ch and user not in (best, worst) and N.chemistry_effect(x.db.root):
+        eff = (ch[user] - 50) / 50 * N.chemistry_effect(x.db.root)
         out += " " + pick(seed + "cu", f"{N._cap(x.poss(user))} is about {ch[user]}, worth {eff:+.1f}% to their "
                                        f"ratings in every game they play.",
                           f"The {x.club(user)} are at about {ch[user]}: {eff:+.1f}% to their ratings in every game.")

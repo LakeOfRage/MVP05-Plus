@@ -426,7 +426,8 @@ all): four parts, individual, team, role and contract, each scored out of 25 (24
   either way. EA's debug menu can fake it ("Fake Game Impact", 0x6572A4/0x6572A8). HappyTrack (0x49D4F0 starts it,
   0x49D640 records a day, called from 0x4A2280) keeps your MLB, AAA, AA and A clubs' chemistry and winning
   percentage and your last game's grade each day; the debug lines on the Current Contract screen are the byte at
-  0x65829E.
+  0x65829E. MVP05-Plus hooks 0x1B4870 (its argument is that -1 to 1) to scale it for the *Team chemistry's effect*
+  setting; the game's own Team Chemistry Effect option ([[db+4]+0x1F8], text 20414) still turns it off altogether.
 - f1B is spread evenly over 0-3 (3,225 players in the 2007 save: 790/810/813/812) and kept from season to season:
   the game seems to deal it at random, and never shows or names it. MVP05-Plus calls the rows Contract first, Role
   first, Balanced and Team first.
@@ -435,7 +436,15 @@ all): four parts, individual, team, role and contract, each scored out of 25 (24
   0.55 for a pitcher, 0.27 for C/1B/2B/3B/SS, 0.41 for the rest. The least he'll take is the asking price less
   (0-3 at random + 0/2/4/7 by his f1B) percent: a contract-first player gives up the least, a team-first one up to 10%.
   Under contract and not a free agent, neither is under his pay now. Rounded to the salary steps, capped at step
-  0x2143. The years from contract.csv's table by age and star level (0x636294-0x63629C), and the role he asks for and
+  0x2143. The price (0x44BB80) is in the same salary steps, from his value v (0-1, 0x1BFC20): pitchers (position
+  codes 0 and 10) e^(8.5 - 0.0000055 x d^2) with d = 1200 x (1.1 - v); C/1B/2B/3B/SS (1-5) e^(9.5 - 0.41 x sqrt(d))
+  and the rest e^(9 - 0.1475 x sqrt(d)), both with d = 1200 x (0.95 - v); d is kept to 0-1200, the price to 0-8515.
+  So an infielder's price drops much faster than an outfielder's as his value falls, and a pitcher's barely moves
+  until his value is well down. The value is an overall from 0x19B400: each rating read through 0x1AC7B0/0x1AC730
+  as (rating - the league's lowest) / (highest - lowest), 0-1, then weighted by position (its case table at
+  0x19B6D4; weights 0.15-0.4 in .rdata 0x58E254-0x58EB88) plus 0.025 x (star level + 1), capped at 1. Not worked
+  out rating by rating yet.
+  The years from contract.csv's table by age and star level (0x636294-0x63629C), and the role he asks for and
   the least he'll take from 0x462550 (by star, age and the club's field 0x36), capped at his status while he's
   signed (0x462C35).
 - The org record's fields (the 84-byte records at payload 0x477), by the game's names (0x5A228C on, last first):

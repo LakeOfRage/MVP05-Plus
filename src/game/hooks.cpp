@@ -321,6 +321,24 @@ X86_FUNC(sub_0049D640) {
     if (kernel::R32(0x6586A0) >= 900) kernel::W32(0x6586A0, 0);
 }
 
+// Team chemistry's effect (Dynasty Adjustments). At each game's start 0x1D1087 calls 0x1B4870 (thiscall on the
+// in-game team, its one caller) with your club's chemistry as -1..1 (0x1B5940: (chemistry / 100 - 0.5) x 2, the other
+// club's negated); it moves five of each player's ratings by that x 0.1 x 0.7, up to 7%, when the game's own Team
+// Chemistry Effect option is on ([[db+4]+0x1F8]). chemistry_effect (percent, 100 the game's) scales the -1..1.
+X86_EXTERN_FUNC(__imp__sub_001B4870);
+X86_FUNC(sub_001B4870) {
+    uint32_t pct = tools::g_chemistry_effect;
+    if (pct != 100 && pct <= 300) {
+        uint32_t bits = kernel::R32(ctx.esp + 4);
+        float v;
+        std::memcpy(&v, &bits, 4);
+        v *= float(pct) / 100.0f;
+        std::memcpy(&bits, &v, 4);
+        kernel::W32(ctx.esp + 4, bits);
+    }
+    __imp__sub_001B4870(ctx, base);
+}
+
 // Closers' playing time (experimental). The role a pitcher's playing time earns (0x45FAD0, cdecl: the rotation flag, then
 // his save chances a team game as a float, ...; ebx his starts; FORMAT_NOTES "Player mood") makes him a Closer at
 // 0.2 save chances a game (0x58E688, a 0.2 the game uses for other things too, so it isn't changed). The ratio is

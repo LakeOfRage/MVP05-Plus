@@ -42,6 +42,7 @@ const app::GameInfo app::kGame = {
                 {"playing_time_custom_starter", nullptr, &tools::g_pt_custom[5]},
                 {"playing_time_custom_spot", nullptr, &tools::g_pt_custom[6]},
                 {"playing_time_custom_relief", nullptr, &tools::g_pt_custom[7]},
+                {"chemistry_effect", nullptr, &tools::g_chemistry_effect},  // % of team chemistry's effect in games
                 {"happiness_debug", &tools::g_happiness_debug, nullptr},  // the game's happiness numbers and chemistry log
                 {"playing_time_closers", nullptr, &tools::g_playing_time_closers},  // save chances a game, hundredths (experimental)
                 {"memory_mb", nullptr, &tools::g_memory_mb},  // the Xbox's RAM: 64 or 128 MB

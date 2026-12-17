@@ -2270,6 +2270,15 @@ TWEAKS = {
           "Easier: a save chance every 7 games": 14,
           "Much easier: a save chance every 10 games": 10,
           "Harder: a save chance every 4 games": 25}),
+        ("chemistry_effect", "Team chemistry's effect",
+         "How much your club's team chemistry moves its players' ratings in each game it plays. The game's own Team "
+         "Chemistry Effect option has to be on. At chemistry 100 your club is that much better and the other club "
+         "that much worse; at 0 the other way round; at 50 nothing.",
+         {"Off: chemistry doesn't count": 0,
+          "Half: up to 3.5%": 50,
+          "MVP 05 Default: up to 7%": 100,
+          "Strong: up to 10.5%": 150,
+          "Double: up to 14%": 200}),
         ("happiness_debug", None, "Show the game's happiness numbers on the Current Contract screen and log team "
                                   "chemistry daily (happiness-log.csv)", None),
         ("dev_speed", "Player development",
@@ -5771,9 +5780,9 @@ def save_editor_tool(frm, root, tk, ttk):
             t_ = db_.franchises[club] if db_ and club < len(db_.franchises) else None
             mine = t_ is not None and e.save.get("user") is not None and \
                 db_.org_of.get(t_, t_) == e.save.get("user")
-            eff = (ch[0] - 50) / 50 * 7
+            eff = (ch[0] - 50) / 50 * N_.chemistry_effect(root)
             lchem.configure(text=f"Team chemistry: about {ch[0]}" + (
-                f" ({eff:+.1f}% to your club's ratings in its games)" if mine else ""))
+                f" ({eff:+.1f}% to your club's ratings in its games)" if mine and N_.chemistry_effect(root) else ""))
         else:
             lchem.configure(text="")
         if keep and old["club"] == club:
