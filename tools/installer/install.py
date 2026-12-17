@@ -4802,8 +4802,8 @@ def save_editor_tool(frm, root, tk, ttk):
     ttk.Label(frm, text="Dynasty/Roster Save Editor", font=("Segoe UI", 10, "bold")).grid(
         row=0, column=0, columnspan=3, sticky="w")
     ttk.Label(frm, foreground="#666", wraplength=560, justify="left", text=(
-        "Changes to a saved dynasty, owner mode or roster save, with the game closed: its players, rosters, budget and the team "
-        "you control. The save is backed up before each change (Saves > Backups brings it back).")).grid(
+        "Changes to a saved dynasty, owner mode or roster save, with the game closed: its players, rosters, budget "
+        "and the team you control. The save is backed up before each change (Saves > Backups brings it back).")).grid(
         row=1, column=0, columnspan=3, sticky="w", pady=(0, 10))
     ttk.Label(frm, text="Save").grid(row=2, column=0, sticky="w")
     box = ttk.Combobox(frm, state="readonly", width=40)
