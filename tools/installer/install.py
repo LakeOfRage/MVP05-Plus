@@ -4725,11 +4725,51 @@ def save_editor_tool(frm, root, tk, ttk):
             raise E.EditError(f"{what}: give it as a number")
         return max(0, min(top, v))
 
+    # ---- players: one Find for his Ratings, Pitching, Player Info and Details, each a tab under it --------------
+    plf = ttk.Frame(book, padding=10)
+    book.add(plf, text="Players")
+    plf.columnconfigure(1, weight=1)
+    slist, sfound, schosen, _ = finder(plf, "Player", lambda e, k: True, height=3)
+    pbook = ttk.Notebook(plf)
+    pbook.grid(row=2, column=0, columnspan=2, sticky="nwe", pady=(6, 0))
+    shows = {}  # (each tab's show; a tab is read when it's opened, once a player, so edits on another tab stay)
+
+    def sshow(*_):
+        k = schosen()
+        if k is None:
+            return
+        try:
+            pit = bool(editor().pitches(k))
+        except Exception as ex:
+            return say(f"Can't read that save: {ex}", "#a33")
+        pbook.tab(pf, state="normal" if pit else "hidden")  # (no Pitching tab for a hitter)
+        if not pit and pbook.select() == str(pf):
+            pbook.select(af)
+        st["shown"] = set()
+        sub()
+
+    def sub(*_):
+        cur = pbook.select()
+        if schosen() is None or cur in st.setdefault("shown", set()) or cur not in shows:
+            return
+        st["shown"].add(cur)
+        shows[cur]()
+
+    def scleared(*_):
+        pbook.tab(pf, state="normal")
+        st["shown"] = set()
+        for b_ in (psave, asave, nsave, dsave, days_box, heal_b):
+            b_.configure(state="disabled")
+
+    slist.bind("<<ListboxSelect>>", sshow)
+    slist.bind("<<Cleared>>", scleared)
+    pbook.bind("<<NotebookTabChanged>>", sub, add="+")
+
     # ---- pitching --------------------------------------------------------------------------------------------
-    pf = ttk.Frame(book, padding=10)
-    book.add(pf, text="Pitching")
+    pf = ttk.Frame(pbook, padding=8)
+    pbook.add(pf, text="Pitching")
     pf.columnconfigure(1, weight=1)
-    plist, pfound, pchosen, prefind = finder(pf, "Pitcher", lambda e, k: e.pitches(k))
+    plist, pfound, pchosen = slist, sfound, schosen
     top = ttk.Frame(pf)
     top.grid(row=2, column=0, columnspan=2, sticky="w")
     sv_, fc_, fv_ = tk.StringVar(), tk.StringVar(), tk.StringVar()
@@ -4806,15 +4846,15 @@ def save_editor_tool(frm, root, tk, ttk):
         pshow()
         say(f"Saved {e.name(k)}'s pitching. The old save is in Saves > Backups.", "#1a7f37")
 
-    plist.bind("<<ListboxSelect>>", pshow)
-    plist.bind("<<Cleared>>", lambda _: psave.configure(state="disabled"))
+    shows[str(pf)] = pshow
     psave.configure(command=psave_go)
 
     # ---- ratings ---------------------------------------------------------------------------------------------
-    af = ttk.Frame(book, padding=10)
-    book.add(af, text="Ratings")
+    af = ttk.Frame(pbook, padding=8)
+    pbook.insert(0, af, text="Ratings")  # (first: every player has ratings)
+    pbook.select(af)
     af.columnconfigure(1, weight=1)
-    alist, afound, achosen, _ = finder(af, "Player", lambda e, k: True)
+    alist, afound, achosen = slist, sfound, schosen
     # his position and secondary one (the Edit Player screen's two slots); a pitcher's (SP or RP) is on the Pitching tab
     apos_row = ttk.Frame(af)
     apos_row.grid(row=2, column=0, columnspan=2, sticky="w", pady=(2, 0))
@@ -4940,16 +4980,15 @@ def save_editor_tool(frm, root, tk, ttk):
         ashow()
         say(f"Saved {e.name(k)}'s ratings. The old save is in Saves > Backups.", "#1a7f37")
 
-    alist.bind("<<ListboxSelect>>", ashow)
-    alist.bind("<<Cleared>>", lambda _: asave.configure(state="disabled"))
+    shows[str(af)] = ashow
     asave.configure(command=asave_go)
 
     # ---- player info -----------------------------------------------------------------------------------------
     # (the Edit Player screen's info: number, bats, throws, height, weight, born; and his injury, healed here)
-    nf = ttk.Frame(book, padding=10)
-    book.add(nf, text="Player Info")
+    nf = ttk.Frame(pbook, padding=8)
+    pbook.add(nf, text="Player Info")
     nf.columnconfigure(1, weight=1)
-    nlist, nfound, nchosen, _ = finder(nf, "Player", lambda e, k: True)
+    nlist, nfound, nchosen = slist, sfound, schosen
     ngrid = ttk.Frame(nf)
     ngrid.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
     num, bats, throws, ft, inch, wt, born, first, last = (tk.StringVar() for _ in range(9))
@@ -5066,9 +5105,7 @@ def save_editor_tool(frm, root, tk, ttk):
             " The old save is in Saves > Backups.", "#1a7f37")
 
     heal_b.configure(command=heal_go)
-    nlist.bind("<<ListboxSelect>>", nshow)
-    nlist.bind("<<Cleared>>", lambda _: (nsave.configure(state="disabled"), days_box.configure(state="disabled"),
-                                         heal_b.configure(state="disabled")))
+    shows[str(nf)] = nshow
     nsave.configure(command=nsave_go)
 
     # ---- contracts -------------------------------------------------------------------------------------------
@@ -5258,10 +5295,10 @@ def save_editor_tool(frm, root, tk, ttk):
 
     # ---- details: discipline, bunting, star power, prospect; tendencies and spray against each hand; pickoff and
     # delivery; his look (E.DETAILS) -------------------------------------------------------------------------------
-    df = ttk.Frame(book, padding=10)
-    book.add(df, text="Details")
+    df = ttk.Frame(pbook, padding=8)
+    pbook.add(df, text="Details")
     df.columnconfigure(1, weight=1)
-    dlist, dfound, dchosen, _ = finder(df, "Player", lambda e, k: True, height=3)
+    dlist, dfound, dchosen = slist, sfound, schosen
     dbody = ttk.Frame(df)
     dbody.grid(row=2, column=0, columnspan=2, sticky="nw", pady=(4, 0))
     dvars, dwidgets = {}, {}
@@ -5359,8 +5396,7 @@ def save_editor_tool(frm, root, tk, ttk):
         dshow()
         say(f"Saved {e.name(k)}'s details. The old save is in Saves > Backups.", "#1a7f37")
 
-    dlist.bind("<<ListboxSelect>>", dshow)
-    dlist.bind("<<Cleared>>", lambda _: dsave.configure(state="disabled"))
+    shows[str(df)] = dshow
     dsave.configure(command=dsave_go)
 
     # ---- lineups and the pitching staff --------------------------------------------------------------------------
@@ -5756,9 +5792,10 @@ def save_editor_tool(frm, root, tk, ttk):
         for f_ in (rf, bf, tf):
             book.tab(f_, state="hidden" if rost else "normal")
         if rost and book.select() in (str(rf), str(bf), str(tf)):
-            book.select(pf)
+            book.select(plf)
 
     def load_saves():
+        st["shown"] = {pbook.select()}  # (after a save: the other player tabs read again when opened)
         old = box.get()
         saves[:] = [s for s in S.list_saves(root) if s["type"] in ("Dynasty", "Owner Mode", "Rosters")]
         labels = [f"{s['name']} ({'Rosters, ' if s['type'] == 'Rosters' else ''}{when_text(s['when'])})"
@@ -5776,8 +5813,7 @@ def save_editor_tool(frm, root, tk, ttk):
         team_refresh()
 
     box.bind("<<ComboboxSelected>>", lambda _: (say(""), load_sources(), [(lst.delete(0, "end"), b.configure(
-        state="disabled")) for lst, b in ((plist, psave), (alist, asave), (clist, csave), (nlist, nsave),
-                                     (dlist, dsave))],
+        state="disabled")) for lst, b in ((slist, psave), (clist, csave))], scleared(),
         kind_tabs(), team_refresh(), book.select() == str(xf) and xload(), book.select() == str(ff) and ffill(),
         book.select() == str(lf) and lfill()))
     return lambda: (say(""), load_saves())
