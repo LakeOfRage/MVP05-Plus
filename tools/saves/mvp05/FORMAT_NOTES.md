@@ -539,6 +539,14 @@ all): four parts, individual, team, role and contract, each scored out of 25 (24
   position), its pitcher's slot (byte 0) to a starter. The bytes after a role list that changes length move, the
   stream's end marker (its u32 is its own offset + 4) moved with them and the 0x55/0xBB filler (0x55 at even
   offsets) keeping the length. In a trade between two clubs the moves cancel out by the end of the rosters.
+  Checked on 882 roster blocks in 7 saves (dynasties and an owner mode): the counts vary as the game writes them
+  (LR 0-3, MR 1-3, SU 1-2; big-league clubs 5,2,2,1,1, 5,3,2,1,1 and 5,2,3,1,1), 39 blocks have a pitcher with no
+  role, the room bytes always repeat the list (zeros after), the u32 after the count is 0 but for the SP, and so the
+  rosters' end, and everything after it, already sits at a different offset in each save: the game reads the rosters
+  in order. A lineup's slot bytes (+0, 10: P, C ... RF, DH, 255 without the DH) point anywhere on the 25 (in 552 of
+  2,016 lineups they aren't the 0-7 pattern), and its three ints at +36 are positions from its batting order, not
+  slots. A trade that moves the save's end (a farm team's unassigned pitcher given a role) read back the same in the
+  Save Editor, League News and every player's ratings, and went to a GameCube owner mode and back.
   The dynasty options by their storage at [db+4]: 0x1DC CPU Initiated Trades, 0x1E0 Fair Trades, 0x1E4 Budgets,
   0x1EC Financial Advisor, 0x1F0 Rained Out Games, 0x1F4 Energy Level Effect, 0x1F8 Team Chemistry Effect (the
   options menu's order at 0x4F30C0: 0x1E0, 0x1E4 and 0x1F8 seen in their uses, the rest by that order).
