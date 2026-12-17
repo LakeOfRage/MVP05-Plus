@@ -36,7 +36,8 @@
   Editor.export_csv(path, club) / import_csv(path)
                                         every player's ratings (and a pitcher's stamina and fastball) to a CSV file,
                                         and a CSV like it back: the rows that differ, matched by key (or by name)
-  Editor.lineups(club) / set_lineup(club, which, order) / set_roles(club, roles)
+  Editor.lineups(club) / set_lineup(club, which, order) / set_roles(club, roles) / next_starter(club) /
+                                        set_next_starter(club, slot)
                                         a club's four lineups (vs right- and left-handers, with and without the DH:
                                         LINEUPS) as [(key, position)] in batting order, and its pitching staff
                                         (ROLES: starters, long, middle, setup, closer) as {role: [keys]}
@@ -1109,7 +1110,27 @@ class Editor:
         for role, (p, cap, c) in roles.items():
             act = x[p + cap + 8:p + cap + 8 + c]
             staff[role] = [keys[s] for s in act if s < 25]
-        return dict(keys=keys, lineups=out, roles=staff)
+        return dict(keys=keys, lineups=out, roles=staff, next=self.next_starter(club))
+
+    def next_starter(self, club):
+        """which of the rotation (0 = the first SP in lineups()["roles"]) starts the club's next game: the u32 after
+        the starters' count, one on a game (checked in four saves of one dynasty: it moves one a game for all 30 clubs,
+        and is games played + 1, mod 5, in every season but a spot start's)"""
+        _, roles = self._lineup_at(club)
+        p, cap, c = roles["SP"]
+        n = struct.unpack_from("<I", self.x, p + cap + 4)[0]
+        return n if n < max(c, 1) else 0
+
+    def set_next_starter(self, club, slot):
+        """the rotation's slot (0-4) that starts the next game; the game goes on in order from there"""
+        _, roles = self._lineup_at(club)
+        p, cap, c = roles["SP"]
+        if not 0 <= slot < c:
+            raise EditError(f"the rotation has {c} starters")
+        if slot != self.next_starter(club):
+            struct.pack_into("<I", self.x, p + cap + 4, slot)
+            k = self.lineups(club)["roles"]["SP"][slot]
+            self.changed.append(f"next starter: {self.name(k)}")
 
     def set_lineup(self, club, which, order):
         """which: 0-3 (LINEUPS); order: nine (key, position) in batting order, positions as LINE_POS names. With the

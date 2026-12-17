@@ -425,8 +425,9 @@ no contract (f19 0).
 - Lineups and the pitching staff (a block's start, dynasty and roster save alike): four 48-byte lineups (vs RHP with
   DH, vs RHP without, vs LHP with, vs LHP without): bytes 0-9 the roster slot at P C 1B 2B 3B SS LF CF RF DH (255
   none), 10-11 55 BB, 12-47 nine i32 positions in batting order; P is the day's starter. After the second key list
-  the five roles SP LR MR SU CP: a fixed array of 5/3/4/2/1 slots (active first, then 0), u32 count, u32 (the
-  starters': 2 in a dynasty), count slots. A count is a length in the save: roles are refilled, never resized.
+  the five roles SP LR MR SU CP: a fixed array of 5/3/4/2/1 slots (active first, then 0), u32 count, u32 (0 but
+  the starters': the rotation's slot that starts the next game, one on a game: games played + 1, mod 5, for 29 of
+  30 clubs in four saves of a season, and 1 in spring), count slots. A count is a length in the save: roles are refilled, never resized.
 - The team directory (u32 126, u32 126, 126 x (key, index, index); at 0x154B in a dynasty) names each block's team
   by its index: Angels 0, Royals 7, AL/NL All-Stars 30-31, the River Cats (AAA) 60. A club's farm teams are the
   blocks from 30 on whose team the database puts in its organization. A call-up in the game is two roster moves.

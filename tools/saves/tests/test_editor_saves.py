@@ -21,6 +21,7 @@ def run(src):
     ed.set_details(k, discipline=90, stance=12)
     L=ed.lineups(KC); o=L["lineups"][0]; o[0],o[1]=o[1],o[0]; ed.set_lineup(KC,0,o)
     rl=dict(L["roles"]); rl["CP"],rl["SU"]=rl["SU"][:1],rl["CP"]+rl["SU"][1:]; ed.set_roles(KC,rl)
+    nx=(ed.next_starter(KC)+2)%len(rl["SP"]); ed.set_next_starter(KC,nx)
     b=[x for x in ed.roster(NY) if pit(x) and x!=g][:1]; a=[x for x in ed.roster(KC) if pit(x) and x not in rl["CP"]][:1]
     ed.trade(KC,a,NY,b,db.franchises)
     fa=[x for x in ed.free_agents() if not pit(x)][0]; rel=[x for x in ed.roster(KC) if not pit(x) and x!=k][-1]
@@ -36,7 +37,7 @@ def run(src):
     checks = dict(sig=ok_sig, rating=e2.ratings(k)["contact_r"]==r["contact_r"], pos=e2.positions(k)==(4,13),
         name=e2.name(k)=="Michael Sweeney", contract=e2.contract(k)==(9_000_000,3), stamina=e2.pitches(g)["stamina"]==90,
         details=e2.details(k)["discipline"]==90 and e2.details(k)["stance"]==12,
-        lineup=e2.lineups(KC)["lineups"][0][0]==o[0], closer=e2.lineups(KC)["roles"]["CP"]==rl["CP"],
+        lineup=e2.lineups(KC)["lineups"][0][0]==o[0], closer=e2.lineups(KC)["roles"]["CP"]==rl["CP"], next_starter=e2.next_starter(KC)==nx,
         trade=a[0] in e2.roster(NY) and b[0] in e2.roster(KC), signed=fa in e2.roster(KC) and rel in e2.free_agents(),
         callup=up in e2.roster(KC) and down in e2.roster(fm[0]))
     p_=os.path.join(d,"r.csv"); e2.export_csv(p_); checks["csv"]=len(open(p_).readlines())>3000

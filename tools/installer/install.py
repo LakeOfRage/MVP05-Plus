@@ -5400,8 +5400,8 @@ def save_editor_tool(frm, root, tk, ttk):
     dsave.configure(command=dsave_go)
 
     # ---- lineups and the pitching staff --------------------------------------------------------------------------
-    # (a club's four lineups, each nine in batting order with their positions, and its staff's roles; each role keeps
-    # its number of pitchers: who fills it changes)
+    # (a club's four lineups, each nine in batting order with their positions, its bench, and its staff's roles with
+    # who starts next; drag to move, right-click for positions and swaps. Each role keeps its number of pitchers)
     lf = ttk.Frame(book, padding=10)
     book.add(lf, text="Lineups")
     ltop = ttk.Frame(lf)
@@ -5415,24 +5415,49 @@ def save_editor_tool(frm, root, tk, ttk):
     lwhich_box.pack(side="left", padx=(8, 0))
     lcols = ttk.Frame(lf)
     lcols.grid(row=1, column=0, sticky="nw", pady=(8, 0))
-    lrows = []
-    for i in range(9):
-        ttk.Label(lcols, text=f"{i + 1}.").grid(row=i, column=0, sticky="e", padx=(0, 4))
-        pv, posv = tk.StringVar(), tk.StringVar()
-        pb = ttk.Combobox(lcols, textvariable=pv, state="readonly", width=20)
-        pb.grid(row=i, column=1, pady=1, sticky="w")
-        qb = ttk.Combobox(lcols, textvariable=posv, state="readonly", width=4)
-        qb.grid(row=i, column=2, padx=(6, 0), sticky="w")
-        lrows.append((pv, posv, pb, qb))
+    ttk.Label(lcols, text="Batting order").grid(row=0, column=0, sticky="w")
+    ltree = ttk.Treeview(lcols, columns=("n", "player", "pos"), show="headings", height=9, selectmode="browse")
+    for c_, t_, w_ in (("n", "#", 28), ("player", "Player", 178), ("pos", "Pos", 46)):
+        ltree.heading(c_, text=t_)
+        ltree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
+    ltree.grid(row=1, column=0, sticky="w")
+    ttk.Label(lcols, text="Bench").grid(row=2, column=0, sticky="w", pady=(6, 0))
+    btree = ttk.Treeview(lcols, columns=("player", "pos"), show="headings", height=4, selectmode="browse")
+    for c_, t_, w_ in (("player", "Player", 206), ("pos", "Pos", 46)):
+        btree.heading(c_, text=t_)
+        btree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
+    btree.grid(row=3, column=0, sticky="w")
     lsave = ttk.Button(lcols, text="Save lineup", state="disabled")
-    lsave.grid(row=9, column=1, columnspan=2, sticky="e", pady=(8, 0))
+    lsave.grid(row=4, column=0, sticky="e", pady=(8, 0))
     scol = ttk.Frame(lf)
-    scol.grid(row=1, column=1, sticky="nw", pady=(8, 0), padx=(24, 0))
-    srows = []  # (role, var)
-    PTEXT = "P (the day's starter)"
-    lst_ = dict(keys=[], names={}, roles={})
+    scol.grid(row=1, column=1, sticky="nw", pady=(8, 0), padx=(20, 0))
+    ttk.Label(scol, text="Pitching staff").grid(row=0, column=0, sticky="w")
+    stree = ttk.Treeview(scol, columns=("role", "player", "next"), show="headings", height=14, selectmode="browse")
+    for c_, t_, w_ in (("role", "Role", 50), ("player", "Pitcher", 178), ("next", "", 76)):
+        stree.heading(c_, text=t_)
+        stree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
+    stree.grid(row=1, column=0, sticky="w")
+    ssave = ttk.Button(scol, text="Save pitching staff", state="disabled")
+    ssave.grid(row=2, column=0, sticky="e", pady=(8, 0))
+    PTEXT = "Pitcher (the day's starter)"
+    NEXT = "Starts next"
+    lst_ = dict(keys=[], names={}, order=[], bench=[], staff=[], next=None)
 
-    def lfill(*_):
+    def lrender():
+        for t_ in (ltree, btree, stree):
+            t_.delete(*t_.get_children())
+        for i, (k, pos) in enumerate(lst_["order"]):
+            ltree.insert("", "end", iid=str(i), values=(i + 1, PTEXT if pos == "P" else lst_["names"].get(k, "?"), pos))
+        for i, k in enumerate(lst_["bench"]):
+            btree.insert("", "end", iid=str(i), values=(lst_["names"].get(k, "?"), lst_["pos"].get(k, "")))
+        for i, (role, k) in enumerate(lst_["staff"]):
+            stree.insert("", "end", iid=str(i), values=(role, lst_["names"].get(k, "?"),
+                                                         NEXT if role.startswith("SP") and k == lst_["next"] else ""))
+
+    def lfill(*_, keep=None):
+        """the club's lineup and staff read from the save; keep: "staff" or "lineup", that part's unsaved changes
+        kept (saving one, or picking another lineup, doesn't undo the other)"""
+        old = {q: lst_.get(q) for q in ("order", "bench", "staff", "next", "club")}
         names = xclubs()
         lclub_box.configure(values=names)
         if lclub.get() not in names and names:
@@ -5446,84 +5471,204 @@ def save_editor_tool(frm, root, tk, ttk):
         except Exception as ex:
             return say(f"Can't read that save: {ex}", "#a33")
         keys = [k for k in L["keys"] if k and k != 0xFFFFFFFF]
+        prim = {k: E.PRIMARY.get(e.positions(k)[0], "") for k in keys}
         pit = {k: e.positions(k)[0] in E.PITCHER for k in keys}
-        lab = {k: f"{e.name(k)} ({E.PRIMARY.get(e.positions(k)[0], '')})" for k in keys}
-        lst_.update(keys=keys, names=lab, club=club, lineups=L["lineups"], roles=L["roles"])
-        hitters = sorted((k for k in keys if not pit[k]), key=lambda k: lab[k])
-        pitchers = sorted((k for k in keys if pit[k]), key=lambda k: lab[k])
         which = E.LINEUPS.index(lwhich.get())
-        dh = which in (0, 2)
-        for i, (k, pos) in enumerate(L["lineups"][which]):
-            pv, posv, pb, qb = lrows[i]
-            if pos == "P":
-                pb.configure(values=[PTEXT], state="disabled")
-                pv.set(PTEXT)
-                qb.configure(values=["P"], state="disabled")
-            else:
-                pb.configure(values=[lab[h] for h in hitters], state="readonly")
-                pv.set(lab.get(k, ""))
-                qb.configure(values=[p for p in E.LINE_POS[1:] if dh or p != "DH"], state="readonly")
-            posv.set(pos)
-        for w_ in scol.winfo_children():
-            w_.destroy()
-        srows.clear()
-        r = 0
+        order = [[k, pos] for k, pos in L["lineups"][which]]
+        used = {k for k, _ in order}
+        staff = []
         for role in E.ROLES:
-            for j, k in enumerate(L["roles"][role]):
-                ttk.Label(scol, text=E.ROLE_NAMES[role] + (f" {j + 1}" if len(L["roles"][role]) > 1 else "")).grid(
-                    row=r, column=0, sticky="w", padx=(0, 8))
-                v = tk.StringVar(value=lab.get(k, ""))
-                b_ = ttk.Combobox(scol, textvariable=v, values=[lab[p] for p in pitchers], state="readonly",
-                                  width=22)
-                b_.grid(row=r, column=1, pady=1, sticky="w")
-                srows.append((role, v))
-                r += 1
-        sb = ttk.Button(scol, text="Save pitching staff", command=ssave_go)
-        sb.grid(row=r, column=1, sticky="e", pady=(8, 0))
+            ks = L["roles"][role]
+            staff += [[f"{role} {j + 1}" if role == "SP" else role, k] for j, k in enumerate(ks)]
+        placed = {k for _, k in staff}
+        staff += [["—", k] for k in sorted((k for k in keys if pit[k] and k not in placed), key=e.name)]
+        sp = L["roles"]["SP"]
+        lst_.update(keys=keys, names={k: e.name(k) for k in keys}, pos=prim, pit=pit, club=club, which=which,
+                    order=order, bench=sorted((k for k in keys if not pit[k] and k not in used), key=e.name),
+                    staff=staff, next=sp[L["next"]] if sp else None)
+        if keep and old["club"] == club:
+            for q in (("staff", "next") if keep == "staff" else ("order", "bench")):
+                lst_[q] = old[q]
+        lrender()
         lsave.configure(state="normal")
+        ssave.configure(state="normal")
 
-    def by_label(text):
-        return next((k for k, t in lst_["names"].items() if t == text), None)
+    def lpositions():
+        return list(E.LINE_POS[1:]) if lst_["which"] in (0, 2) else list(E.LINE_POS[1:9])
+
+    def swap_bench(i, b):
+        """the bench's b-th into the batting order's i-th spot, at his position; the one out goes to the bench"""
+        k, pos = lst_["order"][i]
+        if pos == "P":
+            return say("The pitcher's spot is the day's starter: move it in the order, or swap a hitter in elsewhere.")
+        new = lst_["bench"][b]
+        lst_["order"][i][0] = new
+        lst_["bench"][b] = k
+        lst_["bench"].sort(key=lambda k_: lst_["names"].get(k_, ""))
+        lrender()
+        ltree.selection_set(str(i))
+
+    def set_pos(i, q):
+        """the i-th hitter to position q; whoever had it takes his"""
+        j = next((j for j, (_, p) in enumerate(lst_["order"]) if p == q), None)
+        if j is not None:
+            lst_["order"][j][1] = lst_["order"][i][1]
+        lst_["order"][i][1] = q
+        lrender()
+        ltree.selection_set(str(i))
+
+    def staff_swap(i, j):
+        """two pitchers trade roles (the next start goes with the spot: the new starter there starts next)"""
+        S_ = lst_["staff"]
+        nxt = next((n for n, (r, k) in enumerate(S_) if r.startswith("SP") and k == lst_["next"]), None)
+        S_[i][1], S_[j][1] = S_[j][1], S_[i][1]
+        if nxt is not None:
+            lst_["next"] = S_[nxt][1]
+        lrender()
+        stree.selection_set(str(j))
+
+    # dragging: a row to another in the batting order moves him there; between the order and the bench, the two swap;
+    # in the staff, the two pitchers swap roles
+    drag = {}
+
+    def under(ev):
+        w = ev.widget.winfo_containing(ev.x_root, ev.y_root)
+        if w not in (ltree, btree, stree):
+            return None, ""
+        return w, w.identify_row(ev.y_root - w.winfo_rooty())
+
+    def dpress(ev):
+        drag.clear()
+        row = ev.widget.identify_row(ev.y)
+        if row:
+            drag.update(w=ev.widget, row=row)
+
+    def dmotion(ev):
+        if not drag:
+            return
+        drag["moved"] = True
+        ev.widget.configure(cursor="fleur")
+        w, row = under(ev)
+        if w is not None and row and (w is drag["w"] or {w, drag["w"]} == {ltree, btree}):
+            w.selection_set(row)
+
+    def drelease(ev):
+        ev.widget.configure(cursor="")
+        if not drag.pop("moved", False):
+            return drag.clear()
+        src_w, src = drag.pop("w"), int(drag.pop("row"))
+        w, row = under(ev)
+        if w is None or not row:
+            return
+        dst = int(row)
+        if src_w is ltree and w is ltree and src != dst:
+            r_ = lst_["order"].pop(src)
+            lst_["order"].insert(dst, r_)
+            lrender()
+            ltree.selection_set(str(dst))
+        elif src_w is btree and w is ltree:
+            swap_bench(dst, src)
+        elif src_w is ltree and w is btree:
+            swap_bench(src, dst)
+        elif src_w is stree and w is stree and src != dst:
+            staff_swap(src, dst)
+
+    for t_ in (ltree, btree, stree):
+        t_.bind("<ButtonPress-1>", dpress, add="+")
+        t_.bind("<B1-Motion>", dmotion, add="+")
+        t_.bind("<ButtonRelease-1>", drelease, add="+")
+
+    def popup(tree, ev, build):
+        row = tree.identify_row(ev.y)
+        if not row:
+            return
+        tree.selection_set(row)
+        m = tk.Menu(tree, tearoff=0)
+        build(m, int(row))
+        if m.index("end") is None:
+            return
+        try:
+            m.tk_popup(ev.x_root, ev.y_root)
+        finally:
+            m.grab_release()
+
+    def lmenu(m, i):
+        k, pos = lst_["order"][i]
+        if pos == "P":
+            return
+        pm = tk.Menu(m, tearoff=0)
+        for q in lpositions():
+            if q != pos:
+                who = next((lst_["names"].get(k_, "") for k_, p in lst_["order"] if p == q), "")
+                pm.add_command(label=f"{q}" + (f"  (swap with {who})" if who else ""),
+                               command=lambda q=q: set_pos(i, q))
+        m.add_cascade(label="Position", menu=pm)
+        if lst_["bench"]:
+            bm = tk.Menu(m, tearoff=0)
+            for b, k_ in enumerate(lst_["bench"]):
+                bm.add_command(label=f"{lst_['names'].get(k_, '?')} ({lst_['pos'].get(k_, '')})",
+                               command=lambda b=b: swap_bench(i, b))
+            m.add_cascade(label="Swap in from the bench", menu=bm)
+
+    def bmenu(m, b):
+        hm = tk.Menu(m, tearoff=0)
+        for i, (k, pos) in enumerate(lst_["order"]):
+            if pos != "P":
+                hm.add_command(label=f"{lst_['names'].get(k, '?')} ({pos})", command=lambda i=i: swap_bench(i, b))
+        m.add_cascade(label="Swap into the lineup for", menu=hm)
+
+    def smenu(m, i):
+        role, k = lst_["staff"][i]
+        if role.startswith("SP") and k != lst_["next"]:
+            m.add_command(label="Make him the next to start", command=lambda: (lst_.update(next=k), lrender(),
+                                                                              stree.selection_set(str(i))))
+        sm = tk.Menu(m, tearoff=0)
+        for j, (r_, k_) in enumerate(lst_["staff"]):
+            if j != i:
+                sm.add_command(label=f"{lst_['names'].get(k_, '?')} ({r_})", command=lambda j=j: staff_swap(i, j))
+        m.add_cascade(label="Swap roles with", menu=sm)
+
+    ltree.bind("<Button-3>", lambda ev: popup(ltree, ev, lmenu))
+    btree.bind("<Button-3>", lambda ev: popup(btree, ev, bmenu))
+    stree.bind("<Button-3>", lambda ev: popup(stree, ev, smenu))
 
     def lsave_go():
-        which = E.LINEUPS.index(lwhich.get())
-        order = []
-        for pv, posv, pb, qb in lrows:
-            if pv.get() == PTEXT:
-                order.append((None, "P"))
-            else:
-                order.append((by_label(pv.get()), posv.get()))
         try:
             e = editor()
-            e.set_lineup(lst_["club"], which, order)
+            e.set_lineup(lst_["club"], lst_["which"], [(None if p == "P" else k, p) for k, p in lst_["order"]])
             e.write(root, "Save Editor - lineup")
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
         load_saves()
-        lfill()
+        lfill(keep="staff")
         say(f"Saved the {lclub.get()}' lineup {lwhich.get()}. The old save is in Saves > Backups.", "#1a7f37")
 
     def ssave_go():
         roles = {r_: [] for r_ in E.ROLES}
-        for role, v in srows:
-            roles[role].append(by_label(v.get()))
+        for role, k in lst_["staff"]:
+            if role != "—":
+                roles[role.split()[0]].append(k)
         try:
             e = editor()
             e.set_roles(lst_["club"], roles)
+            if lst_["next"] in roles["SP"]:
+                e.set_next_starter(lst_["club"], roles["SP"].index(lst_["next"]))
             e.write(root, "Save Editor - pitching staff")
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
         load_saves()
-        lfill()
+        lfill(keep="lineup")
         say(f"Saved the {lclub.get()}' pitching staff. The old save is in Saves > Backups.", "#1a7f37")
 
     ttk.Label(lf, foreground="#666", wraplength=600, justify="left", text=(
-        "Without the DH the pitcher bats, and it's whoever starts that day. Each bullpen role keeps its number of "
-        "pitchers; pick who fills it. The game may rework a computer club's lineups as it plays.")).grid(
+        "Drag a player to move him in the order or to swap him with the bench, and a pitcher onto another to swap "
+        "roles. Right-click for positions, swaps and who starts next. Without the DH the pitcher bats, and it's "
+        "whoever starts that day. The game may rework a computer club's lineups as it plays.")).grid(
         row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
     lsave.configure(command=lsave_go)
+    ssave.configure(command=ssave_go)
     lclub_box.bind("<<ComboboxSelected>>", lfill)
-    lwhich_box.bind("<<ComboboxSelected>>", lfill)
+    lwhich_box.bind("<<ComboboxSelected>>", lambda _: lfill(keep="staff"))
     book.bind("<<NotebookTabChanged>>", lambda _: book.select() == str(lf) and lfill(), add="+")
 
     # ---- free agents ---------------------------------------------------------------------------------------------
