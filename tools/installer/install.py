@@ -5907,7 +5907,8 @@ def save_editor_tool(frm, root, tk, ttk):
     ttk.Label(xf, foreground="#666", wraplength=560, justify="left", text=(
         "Up to three players a side, the same number each way, from MLB or a farm team. Each takes the roster spot "
         "of one going the other way, so a prospect and an MLB player swap levels. Staffs and lineups refill when "
-        "hitters go for pitchers. Click a column to sort; double-click a player for his card.")).grid(
+        "hitters go for pitchers. Payrolls change with the contracts. Click a column to sort; double-click a player "
+        "for his card.")).grid(
         row=1, column=0, columnspan=2, sticky="w", pady=(6, 0))
     xjudge = ttk.Label(xf, text="", foreground="#555", wraplength=560, justify="left")
     xjudge.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
@@ -6019,7 +6020,9 @@ def save_editor_tool(frm, root, tk, ttk):
                                  "nearly as good back.")
         except Exception:
             return xjudge.configure(text="")
-        xjudge.configure(text="If the CPU ran them (with Fair Trades on):\n" + "\n".join(lines))
+        money = budget_lines(picks[0], picks[1])
+        xjudge.configure(text="If the CPU ran them (with Fair Trades on):\n" + "\n".join(lines) + (
+            "\n" + money if money else ""))
 
     for i, sd in enumerate(xsides):
         sd["box"].bind("<<ComboboxSelected>>", lambda _, i=i: (xlevels(i), xjudge_update()))
@@ -6028,7 +6031,7 @@ def save_editor_tool(frm, root, tk, ttk):
     def xtrade():
         names = xclubs()
         picks = [list(sd["picked"]) for sd in xsides]
-        if not deadline_ok(xf):
+        if not deadline_ok(xf) or not budget_ok(xf, picks[0], picks[1]):
             return say("No trade made.")
         try:
             e = editor()
@@ -6043,6 +6046,38 @@ def save_editor_tool(frm, root, tk, ttk):
         say(e.changed[-1][7:].replace(" for ", " traded for ", 1) + ". The old save is in Saves > Backups.", "#1a7f37")
 
     xgo.configure(command=xtrade)
+
+    def budget_lines(give, get):
+        """ "Payroll after: Angels $108.7M of a $151.1M budget; Athletics ..." and who'd go over, or "" """
+        try:
+            b_ = editor().trade_budgets(database(), give, get)
+        except Exception:
+            b_ = None
+        if not b_ or not any(b_):
+            return ""
+        m = lambda v: f"${v / 1e6:.1f}M"
+        out = "Payroll after: " + "; ".join(
+            f"{r['team']} {m(r['after'])} of {m(r['budget'])}" + (" (owner: no limit)" if r["exempt"] else "")
+            for r in b_ if r) + "."
+        over = [r["team"] for r in b_ if r and r["over"]]
+        if over:
+            out += f"\nThe {' and the '.join(over)} would go over budget: with Budgets on, the game won't allow it."
+        return out
+
+    def budget_ok(parent, give, get):
+        """a club over its budget after the trade: ask whether to make it anyway"""
+        try:
+            b_ = editor().trade_budgets(database(), give, get)
+        except Exception:
+            b_ = None
+        over = [r for r in (b_ or []) if r and r["over"]]
+        if not over:
+            return True
+        from tkinter import messagebox
+        m = lambda v: f"${v / 1e6:.1f}M"
+        return messagebox.askyesno("Over budget", "\n".join(
+            f"The {r['team']} would go over budget: {m(r['after'])} payroll, {m(r['budget'])} budget." for r in over)
+            + "\n\nWith the Budgets option on, the game wouldn't allow this trade. Make it anyway?", parent=parent)
 
     def deadline_ok(parent):
         """past the trade deadline: ask whether to make the trade anyway"""
@@ -6167,7 +6202,7 @@ def save_editor_tool(frm, root, tk, ttk):
                 return info.configure(text="Pick a trade first.", foreground="#a33")
             t = res[sel[0]]
             you, them = (names.index(sd["club"].get()) for sd in sides)
-            if not deadline_ok(w):
+            if not deadline_ok(w) or not budget_ok(w, t["give"], t["want"]):
                 return info.configure(text="No trade made.", foreground="#555")
             try:
                 e2 = editor()
@@ -6352,7 +6387,7 @@ def save_editor_tool(frm, root, tk, ttk):
     sswapb.pack(side="left", padx=(6, 0))
     ssave = ttk.Button(sbar, text="Save pitching staff", state="disabled")
     ssave.pack(side="right")
-    PTEXT = "Pitcher (the day's starter)"
+    PTEXT = "Starting Pitcher"
     NEXT = "Starts next"
     lst_ = dict(keys=[], names={}, order=[], bench=[], staff=[], next=None)
 
@@ -6436,7 +6471,7 @@ def save_editor_tool(frm, root, tk, ttk):
         """the bench's b-th into the batting order's i-th spot, at his position; the one out goes to the bench"""
         k, pos = lst_["order"][i]
         if pos == "P":
-            return say("The pitcher's spot is the day's starter: move it in the order, or swap a hitter in elsewhere.")
+            return say("That's the starting pitcher's spot: move it in the order, or swap a hitter in elsewhere.")
         new = lst_["bench"][b]
         lst_["order"][i][0] = new
         lst_["bench"][b] = k
@@ -6657,9 +6692,8 @@ def save_editor_tool(frm, root, tk, ttk):
         say(f"Saved the {lclub.get()}' pitching staff. The old save is in Saves > Backups.", "#1a7f37")
 
     ttk.Label(lf, foreground="#666", wraplength=600, justify="left", text=(
-        "Drag to reorder or swap with the bench, or a pitcher onto another to swap roles; or pick one and use the "
-        "buttons. Mood is happiness out of 100 (the Contract tab has why). Without the DH, the day's starter bats. "
-        "The game may change a CPU club's lineups.")).grid(
+        "Drag players to move them, or pick one and use the buttons. Mood is happiness out of 100. "
+        "The game may change CPU clubs' lineups.")).grid(
         row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
     lsave.configure(command=lsave_go)
     ssave.configure(command=ssave_go)

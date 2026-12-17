@@ -588,6 +588,29 @@ class Editor:
             user = False
         return dict(team=BU.team_name(org), payroll=total, budget=budget, user=user)
 
+    def trade_budgets(self, db, keys_a, keys_b):
+        """each organization's payroll before and after a trade (keys_a, from one organization, for keys_b, from the
+        other), against its budget: [dict(team, payroll, after, budget, over, exempt)] for side a then b, or None
+        (a roster save: no budgets). over: the game, with the dynasty's Budgets option on, turns the trade down
+        (0x495350's code 3: its budget room, 0x1C1090, less the pay coming in plus the pay going out, under 0: so
+        the payroll after over the budget, even when the trade cuts it). exempt: your own club in owner mode (the
+        game skips its check there)."""
+        if self.rosters or not keys_a or not keys_b:
+            return None
+        pay = lambda ks: sum((self.save["contracts"].get(k) or (0, 0))[0] for k in ks)
+        owner = getattr(self, "owner", None) is not None and bool(self.owner and self.owner[0])
+        out = []
+        for mine, theirs in ((keys_a, keys_b), (keys_b, keys_a)):
+            p = self.payroll(db, mine[0])
+            if not p or p["budget"] is None:
+                out.append(None)
+                continue
+            after = p["payroll"] - pay(mine) + pay(theirs)
+            exempt = owner and p["user"]
+            out.append(dict(team=p["team"], payroll=p["payroll"], after=after, budget=p["budget"],
+                            over=after > p["budget"] and not exempt, exempt=exempt))
+        return out
+
     def _table(self, t, row):
         o = self._tg()[t] + 4 + 16 * row
         return o, struct.unpack_from("<I", self.x, o)[0]

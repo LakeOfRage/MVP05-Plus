@@ -515,7 +515,9 @@ all): four parts, individual, team, role and contract, each scored out of 25 (24
   (0x45E090) goes through. The trade record: side 0 (the offer, the user) players at +4 (count byte +0x10, club
   +0x14), side 1 (the CPU) at +0x18 (count +0x24, club +0x28). In order, the first that fails gives the code:
   0 a side offers nobody; 1 a player in it is injured (his f1E); 2 0x1C0420 (not worked out); 3 with Budgets on
-  ([[db+4]+0x1E4]) a club would go over its budget room (0x1C1090) with the pay coming in less the pay going out;
+  ([[db+4]+0x1E4]) a club would go over its budget room (0x1C1090: budget s21 x 100000 + 100000, less its players'
+  pay (0x1C0E10) and, in owner mode, its staff's (0x1C0C90)) with the pay coming in less the pay going out, so its
+  payroll after over its budget (even when the trade cuts it); in owner mode the user's own club is skipped;
   4 not enough value; 5 its best player for less. The value: each player's worth (0x44E380, from his record in the
   club's list built by 0x4928C0, 52 bytes from +0x50: key, value 0x1BFC20, age (days since birth / 365), pay
   (0x1AC660 of f18), f19, star f16, ...), with the CPU club's payroll tier s (the team record's field 0x36, word 3
