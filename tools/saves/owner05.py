@@ -418,3 +418,67 @@ def set_bank(payload, dollars):
     p = bytearray(payload)
     struct.pack_into("<f", p, _bank_at(p), float(dollars))
     return bytes(p)
+
+
+# ---- the owner's books (FORMAT_NOTES 3.8, "Owner mode's money"): section 4 is the game's owner object from its +0,
+# 4 bytes in (after the marker)
+
+REVENUE = ("Tickets", "Concessions", "Merchandise", "Media & Sponsorship")
+CONCESSIONS = ("Hot dogs", "Pizza", "Pop", "Pretzels", "Popcorn", "Peanuts", "Ice cream", "Chicken strips",
+               "Hamburgers", "Cracker Jacks", "Nachos", "French fries", "Signature item")
+MERCHANDISE = ("Lettered jersey", "Plain jersey", "Retro jersey", "Team jacket", "Sweatshirt", "T-shirt", "Cap",
+               "Bobblehead", "Bat", "Pennant", "Baseball card", "Team ball", "Retro cap", "Batting helmet")
+MEDIA = ("TV contract", "Radio contract", "Ad sales")
+EXPENSES = ("Player salaries", "Staff salaries", "Ballpark attractions", "Promotional days", "Concession stands",
+            "Store venues")
+
+
+def books(s4):
+    """The owner's money from section 4 (as the Xbox keeps it): dict(bank, start (the starting balance), games
+    [dict(attendance, tickets, concessions, merchandise)] (each home game so far: 0x12B74 is the last one's index),
+    spring (the same for spring training's, 0x12B78), revenue {category: (so far, expected)} (REVENUE), items
+    {category: {item: so far}}, expenses [(name, so far, expected)] (the 13 x 16 tables at +0x444 and +4, rows by
+    EXPENSES, the rest "Other")). So far is the season's: each game's log (+0x884, 84 games x 4 categories x 16 items
+    of (price, cap, count)) plus the daily amounts (+0x784), as the game adds them up (0x450D70)."""
+    f = lambda o: struct.unpack_from("<f", s4, 4 + o)[0]
+    i32 = lambda o: struct.unpack_from("<i", s4, 4 + o)[0]
+    fin = lambda v: v if v == v and abs(v) < 1e12 else 0.0
+    cur, spr = i32(0x12B74), i32(0x12B78)
+
+    def game(base, g):
+        rec = lambda cat, it: struct.unpack_from("<fIi", s4, 4 + base + 12 * (16 * (4 * g + cat) + it))
+        money = [sum(fin(p) * max(c, 0) for p, _, c in (rec(cat, it) for it in range(16))) for cat in range(4)]
+        return dict(attendance=sum(max(rec(0, it)[2], 0) for it in range(5)), tickets=money[0],
+                    concessions=money[1], merchandise=money[2])
+    games = [game(0x884, g) for g in range(min(cur, 83) + 1)] if cur >= 0 else []
+    spring = [game(0x109C4, g) for g in range(min(spr, 10) + 1)] if spr >= 0 else []
+    items, revenue = {}, {}
+    for cat, name in enumerate(REVENUE):
+        per = [fin(f(0x784 + 64 * cat + 4 * it)) for it in range(16)]
+        for g in range(len(games)):
+            for it in range(16):
+                p, _, c = struct.unpack_from("<fIi", s4, 4 + 0x884 + 12 * (16 * (4 * g + cat) + it))
+                per[it] += fin(p) * max(c, 0)
+        names = (None, CONCESSIONS, MERCHANDISE, MEDIA)[cat]
+        items[name] = {(names[it] if names and it < len(names) else f"{it + 1}"): v for it, v in enumerate(per) if v}
+        revenue[name] = (sum(per), sum(fin(f(0x344 + 64 * cat + 4 * it)) for it in range(16)))
+    expenses, other = [], [0.0, 0.0]
+    for r in range(13):
+        ytd = sum(fin(f(0x444 + 64 * r + 4 * it)) for it in range(16))
+        exp = sum(fin(f(4 + 64 * r + 4 * it)) for it in range(16))
+        if r < len(EXPENSES):
+            expenses.append((EXPENSES[r], ytd, exp))
+        else:
+            other[0] += ytd
+            other[1] += exp
+    if other[0] or other[1]:
+        expenses.append(("Other", other[0], other[1]))
+    return dict(bank=fin(f(0x12B7C)), start=fin(f(0x12B80)), games=games, spring=spring, revenue=revenue,
+                items=items, expenses=expenses)
+
+
+def owner_name(s5):
+    """The owner's name, section 5's UTF-16 from +8"""
+    raw = bytes(s5[8:8 + 64])
+    end = next((i for i in range(0, len(raw) - 1, 2) if raw[i:i + 2] == b"\0\0"), len(raw))
+    return raw[:end].decode("utf-16-le", "replace")

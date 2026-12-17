@@ -5627,9 +5627,15 @@ def save_editor_tool(frm, root, tk, ttk):
         f.pack(fill="both", expand=True)
         ttk.Label(f, wraplength=640, justify="left", text=(
             "Pick players you'd trade, players you want, or both, and Trade Finder fills in the rest with trades the "
-            "other club would take in the game (its own check, with Fair Trades on). Hitters go for hitters and "
-            "pitchers for pitchers, three a side at most. The number by each name is his overall as the game rates "
-            "him for contracts and trades, out of 100; * is a prospect (on a farm team).")).grid(
+            "other club would take in the game (its own check, with Fair Trades on), three a side at most. The "
+            "number by each name is his overall as the game rates him for contracts and trades, out of 100; * is a "
+            "prospect (on a farm team).\n"
+            "\u2022  Hitters go for hitters and pitchers for pitchers here (the game allows either): each player "
+            "takes the other's spot in the lineup or pitching staff.\n"
+            "\u2022  In a deal of two or more players a side, the CPU won't give up its best player for one who "
+            "isn't nearly as good, so a star for prospects rarely works.\n"
+            "\u2022  The CPU values youth and a low salary highly, so it often gives up older, expensive stars "
+            "for cheap young players. That's the game's own judgment.")).grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
         sides = []
         for c, (label, start) in enumerate((("You'd give", xsides[0]["club"].get()),
@@ -6398,6 +6404,60 @@ def save_editor_tool(frm, root, tk, ttk):
     book.add(tf, text="Team Changer")
     team_changer_refresh = team_changer_tool(tf, root, tk, ttk, shared=shared)
 
+    # ---- an owner mode's books (E.owner_books, the game's own tables), read only ------------------------------------
+    of = ttk.Frame(book, padding=10)
+    book.add(of, text="Owner")
+    of.columnconfigure(0, weight=1)
+    ohead = ttk.Label(of, text="", wraplength=560, justify="left")
+    ohead.grid(row=0, column=0, sticky="w")
+    otree = ttk.Treeview(of, columns=("what", "now", "expected"), show="headings", height=14)
+    for c_, t_, w_ in (("what", "", 250), ("now", "This season so far", 140), ("expected", "Expected", 120)):
+        otree.heading(c_, text=t_)
+        otree.column(c_, width=w_, anchor="w" if c_ == "what" else "e")
+    otree.grid(row=1, column=0, sticky="we", pady=(8, 0))
+    ttk.Label(of, foreground="#666", wraplength=560, justify="left", text=(
+        "The owner's books as the game keeps them: game-day sales from each home game's log, media money and "
+        "expenses as they're paid out day by day. Change the bank balance in the Budget tab.")).grid(
+        row=2, column=0, sticky="w", pady=(6, 0))
+    money_ = lambda v: ("-" if v < 0 else "") + (f"${abs(v) / 1e6:,.2f}M" if abs(v) >= 1e5 else f"${abs(v):,.0f}")
+
+    def ofill():
+        otree.delete(*otree.get_children())
+        try:
+            b = editor().owner_books()
+        except Exception as ex:
+            return ohead.configure(text=f"Can't read that save: {ex}")
+        if not b:
+            return ohead.configure(text="Owner mode saves only.")
+        g = b["games"]
+        att = f", average attendance {sum(x['attendance'] for x in g) // len(g):,}" if g else ""
+        ohead.configure(text=(
+            f"Owner: {b['name']}. Bank balance {money_(b['bank'])} (started at {money_(b['start'])}). "
+            f"{len(g)} home game{'s' if len(g) != 1 else ''} played{att}."
+            + (f" Spring training: {len(b['spring'])} home games." if b["spring"] else "")))
+        n = 0
+        tot = [0.0, 0.0]
+        for name, (now, exp) in b["revenue"].items():
+            otree.insert("", "end", iid=f"r{n}", values=(name, money_(now), money_(exp) if exp else ""))
+            n += 1
+            tot[0] += now
+            tot[1] += exp
+            for it, v in b["items"].get(name, {}).items():
+                otree.insert("", "end", iid=f"r{n}", values=("    " + it, money_(v), ""))
+                n += 1
+        otree.insert("", "end", iid=f"r{n}", values=("Total revenue", money_(tot[0]), money_(tot[1])))
+        n += 1
+        spent = [0.0, 0.0]
+        for name, now, exp in b["expenses"]:
+            otree.insert("", "end", iid=f"r{n}", values=(name, money_(now), money_(exp) if exp else ""))
+            n += 1
+            spent[0] += now
+            spent[1] += exp
+        otree.insert("", "end", iid=f"r{n}", values=("Total expenses", money_(spent[0]), money_(spent[1])))
+        otree.insert("", "end", iid=f"r{n + 1}", values=("Net income", money_(tot[0] - spent[0]),
+                                                         money_(tot[1] - spent[1])))
+    book.bind("<<NotebookTabChanged>>", lambda _: book.select() == str(of) and ofill(), add="+")
+
     def team_refresh():
         if saves and box.current() >= 0 and saves[box.current()]["type"] == "Rosters":
             return  # (its Budget and Team Changer tabs are hidden: a roster save has neither)
@@ -6408,24 +6468,26 @@ def save_editor_tool(frm, root, tk, ttk):
     def kind_tabs():
         """a roster save has players and rosters, no season: its dynasty-only tabs hidden"""
         rost = bool(saves) and box.current() >= 0 and saves[box.current()]["type"] == "Rosters"
+        own = bool(saves) and box.current() >= 0 and saves[box.current()]["type"] == "Owner Mode"
         for f_ in (rf, bf, tf):
             book.tab(f_, state="hidden" if rost else "normal")
-        if rost and book.select() in (str(rf), str(bf), str(tf)):
+        book.tab(of, state="normal" if own else "hidden")
+        if (rost and book.select() in (str(rf), str(bf), str(tf))) or (not own and book.select() == str(of)):
             book.select(plf)
 
     def load_saves():
         st["shown"] = {pbook.select()}  # (after a save: the other player tabs read again when opened)
         old = box.get()
         saves[:] = [s for s in S.list_saves(root) if s["type"] in ("Dynasty", "Owner Mode", "Rosters")]
-        labels = [f"{s['name']} ({'Rosters, ' if s['type'] == 'Rosters' else ''}{when_text(s['when'])})"
-                  for s in saves]
+        kind_ = {"Rosters": "Rosters, ", "Owner Mode": "Owner mode, "}
+        labels = [f"{s['name']} ({kind_.get(s['type'], '')}{when_text(s['when'])})" for s in saves]
         box.configure(values=labels)
         if old in labels:
             box.set(old)
         elif labels:
             box.current(0)
         else:
-            box.set("(no dynasty or roster saves yet: start one and save it)")
+            box.set("(no dynasty, owner mode or roster saves yet: start one and save it)")
         if old != box.get():
             load_sources()
         kind_tabs()

@@ -208,6 +208,38 @@ it), so where they're used isn't found yet. The owner object's +0x12B84 is the s
 the last game day less the first, plus 1), and 0x450930 spreads +4's 13 x 16 table of yearly amounts over those
 days, into +0x444 and out of the bank balance each day (daily expenses).
 
+Owner mode's money (MVP05-Plus, 2026-12-17; the owner object's offsets, section 4 = the object from +0, 4 bytes in):
+- +4: 13 x 16 floats, the year's expected expenses by row (the Daily Finances screen's order, text 22707-22712:
+  player salaries, staff salaries, ballpark attractions, promotional days, concession stands, store venues; rows 0
+  and 1 checked by size: $223M and $8.3M for the Yankees). +0x444 the same, paid so far: 0x450930 pays each a 1/days
+  share (+0x12B84, the season's length in days) every day, out of the bank (+0x12B7C).
+- +0x344: 4 x 16 floats, the year's expected revenue by category (0 tickets, 1 concessions, 2 merchandise, 3 media
+  and sponsorship: TV, radio, ad sales, $111.5M, $46.5M and $27.9M for the Yankees). +0x784 the same, taken in day
+  by day.
+- +0x884: each regular season home game's log, 84 games x 4 categories x 16 items of 12 bytes (price float, u32,
+  count int), the game by +0x12B74 (the last one played, -1 before any); +0x109C4 spring training's (11 games, by
+  +0x12B78). 0x450660 adds a sale: count x price into the bank and the log (its flag set: into +0x344 instead).
+  Tickets are items 0-4 (the five seat sections), concessions 0-12 (the fintweak order: hot dogs ... signature item),
+  merchandise 0-13 (lettered jersey ... batting helmet). The season so far (0x450D70) is the logs' price x count plus
+  +0x784. `owner05.books`; the Save Editor's Owner tab.
+- Attendance (0x494410), each of the five sections: its fill from the table at 0x5B04A8 (5 x 21 rows of (a, b): by
+  how many price steps the ticket is over the section's base, a random 0-1 x a + b: 95-99% at the base price down to
+  about 15-20% sixteen steps up; one row, section 1's 12th step, has 0.5, likely EA's typo for 0.05) x capacity, then
+  x the game impact band (0x453520, an int of the game: 1-2 0.85 ... 11 1.85), x the fan happiness band (0x453450, fan
+  happiness x 100: 0-20 0.20 ... 95-100 1.26), x (0x493F20 + 1), x the visitors' draw power band (0x453580: 9 0.90
+  ... 45 1.30), x a game-type factor (0x453620: 1.0, another for some playoff days), each rounded, capped at the
+  section's capacity.
+- Concessions (0x46B2A0), each item: attendance x its share (the fintweak shares, copied to 0x6573D8 by 0x1ED0F0)
+  at the default price; over it, less by a random amount per 50 cents over (rows at 0x5B0308: 5-20% for the first 50
+  cents, 20-25% for a dollar ...); under it, more (rows at 0x5B0290: +5-20% for 50 cents under ...); capped at the
+  stand's stock. Prices off the 50-cent steps land outside those rows (under 50 cents over gives a negative count,
+  under 50 cents under reads a wild row and sells out the stock): the game's own steps are presumably 50 cents.
+- Fan happiness (0x485610, 0-1, kept in memory at 0x657478, not the save): 0.40 x performance (0x485440: the
+  club's winning percentage in its expectation's row, the table the players' happiness uses (0x5AF138), x 0.05,
+  blended from the expectation to the record as the season goes) + 0.20 x the stadium score (0x481000: concession
+  stands 0.20, attractions 0.15, store venues 0.15, upgrades 0.50, capped at 1) + 0.40 x the home draw power against
+  the league's (0x657438: (draw - it) / it + 0.5, 0-1), plus 0.2 x 0x45FD00's adjustment, capped at 1.
+
 ### 3.9 Memory card images (MVP05-Plus)
 - **PCSX2 (.ps2, `tools/saves/ps2card.py`):** 512-byte pages, each followed by 16 error-correcting bytes in a full
   8 MB image (8,650,752 bytes): 3 per 128 bytes of the page (a column parity, starting 0x77, and two line parities,

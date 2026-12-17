@@ -303,12 +303,22 @@ class Editor:
             raise EditError("that save's signature doesn't check out; it's left as it is")
         self.meta = C.parse_xbox(self.file)
         self.kind = self.meta.get("typ")
-        if self.kind not in ("Dynasty", "Rosters"):
-            raise EditError("players can be changed in dynasty and roster saves (not owner mode yet); its Budget and "
-                            "Team Changer tabs work in both")
-        self.x = bytearray(self.meta["payload"])
+        if self.kind not in ("Dynasty", "Rosters", "Owner Mode"):
+            raise EditError("players can be changed in dynasty, owner mode and roster saves")
+        self.owner = None
+        if self.kind == "Owner Mode":  # (worked on as the dynasty it holds: the owner's two sections kept aside)
+            import owner05 as OW
+            import dynasty05 as DY
+            try:
+                dyn, s4, s5 = OW.split(self.meta["payload"], DY.XB_LEN)
+            except OW.OwnerError as e:
+                raise EditError(str(e))
+            self.owner = (s4, s5)
+            self.x = bytearray(dyn)
+        else:
+            self.x = bytearray(self.meta["payload"])
         self.changed = []
-        self.save = N.read_save(self.file) if self.kind == "Dynasty" else self._roster_save()
+        self.save = self._roster_save() if self.rosters else N.read_save(self.file)
 
     # ---- roster saves: the same player tables as a dynasty (the roster body is the first part of a dynasty's
     # payload, 734 bytes on), but no season: its 126 teams' rosters start at 0x35F8 (after a u32 126), each a dynasty
@@ -1399,6 +1409,15 @@ class Editor:
                 break
         return out
 
+    def owner_books(self):
+        """an owner mode's money (owner05.books) and the owner's name; None in another kind of save"""
+        if not self.owner:
+            return None
+        import owner05 as OW
+        out = OW.books(self.owner[0])
+        out["name"] = OW.owner_name(self.owner[1])
+        return out
+
     def asking(self, k):
         """what he'd ask for if his contract were talked now (N.contract_ask): dict(ask, least (lowest, highest),
         price, value). Only the money: the years and the role he'd want come from a table the save doesn't have"""
@@ -1552,8 +1571,15 @@ class Editor:
                 raise EditError(f"the changed roster save didn't check out ({e}); nothing written")
             return bytes(out)
         C, _ = S._lib()
+        payload = bytes(self.x)
+        if self.owner:
+            import owner05 as OW
+            try:
+                payload = OW.join(payload, *self.owner, OW.XB_LEN)
+            except OW.OwnerError as e:
+                raise EditError(f"the owner mode didn't go back together ({e}); nothing written")
         out = C.build_xbox(self.file, dict(name=self.meta["name"], typ=self.meta["typ"], flags=self.meta["flags"],
-                                           payload=bytes(self.x)))
+                                           payload=payload))
         if not C.verify_xbox(out):
             raise EditError("the changed save didn't pass its signature check; nothing written")
         return out

@@ -54,6 +54,8 @@ def run(src):
     checks["cpu_view"]=(set(cv)>={"ok","gain","loss","why","worth"} and all(0<w<2 for w in cv["worth"].values()))
     if ft:
         checks["farm_trade"]=ft[0] in e2.roster(NY) and ft[1] in e2.roster(fm[0]) and bool(found) and all(e2.cpu_view(NY,t["give"],t["want"])["ok"] for t in found[:3])
+    if e2.owner:
+        ob=e2.owner_books(); checks["owner_books"]=ob["bank"]>0 and ob["revenue"]["Media & Sponsorship"][1]>0
     p_=os.path.join(d,"r.csv"); e2.export_csv(p_); checks["csv"]=len(open(p_).readlines())>3000
     if dyn:
         s=N.read_save(out); s["ledger"]={}; news=N.build(s, db); checks["news"]=bool(news["stories"])
