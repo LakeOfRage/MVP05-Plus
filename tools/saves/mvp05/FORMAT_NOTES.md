@@ -587,7 +587,7 @@ keys two seasons in, every one with a different birth date in the save; `news05.
 blank ("Default Default", born day 11689) in every save. Free agents are simply the players on no roster block, with
 no contract (f19 0).
 
-## 5. Roster saves (the Dynasty/Roster Save Editor)
+## 5. Roster saves (the Dynasty/Roster/Owner Save Editor)
 - An Xbox roster save's payload (936,960 B) is the same player tables as the first part of a dynasty's payload, 734
   bytes earlier: the tags, key list, 60-byte records, rating tables and pitching records all read the same
   (editor05 on the MVP-Roster-Toolkit-Native's Xbox and PC templates: Pujols 98/93 vs LHP, speed 59; Santana's

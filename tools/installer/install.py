@@ -4409,13 +4409,14 @@ def tools_tab(tabs, root, tk, ttk):
         "game: F10, or Back + Start (Z + Start on GameCube).")).grid(
         row=1, column=0, columnspan=2, sticky="w", pady=(0, 10))
     tools = [
+        ("Dynasty/Roster/Owner Save Editor", "Edit a dynasty, roster or owner mode save: players, contracts, "
+                                             "lineups, trades, free agents, budget and the team you control.",
+         save_editor_tool),
         ("Dynasty Adjustments", "Pitchers' rest, injuries, playing time, chemistry, development, aging, "
          "retirement, contracts and rookies.",
          adjustments_tool("Dynasty", "Dynasty Adjustments",
                           "Changes to how a dynasty runs, built into MVP05-Plus. Your game files stay as they "
                           "are.")),
-        ("Dynasty/Roster Save Editor", "Edit a dynasty, owner mode or roster save: players, contracts, lineups, "
-                                       "trades, free agents, budget and the team you control.", save_editor_tool),
         ("Playoffs Editor", "Swap teams in a playoff round before its first game. Based on tywiggins' Playoffs "
          "Creator.", playoffs_tool),
         ("Standings Projector", "Projects every team's record to 162 games at its winning percentage.",
@@ -4810,7 +4811,7 @@ def payroll_tool(frm, root, tk, ttk, shared=None):
 
 
 def save_editor_tool(frm, root, tk, ttk):
-    """Dynasty/Roster Save Editor (editor05.py): in a dynasty or roster save, with the game closed, a pitcher's
+    """Dynasty/Roster/Owner Save Editor (editor05.py): in a dynasty or roster save, with the game closed, a pitcher's
     pitching, a player's ratings, positions, player info and name changed, trades made and free agents signed; in a
     dynasty also contracts and injuries changed, or a retired player brought back as a free agent from an earlier copy
     of the save; and in a dynasty or owner mode save the payroll budget (payroll_tool) and the team you control
@@ -4820,7 +4821,7 @@ def save_editor_tool(frm, root, tk, ttk):
     from tkinter import filedialog
 
     frm.columnconfigure(1, weight=1)
-    ttk.Label(frm, text="Dynasty/Roster Save Editor", font=("Segoe UI", 10, "bold")).grid(
+    ttk.Label(frm, text="Dynasty/Roster/Owner Save Editor", font=("Segoe UI", 10, "bold")).grid(
         row=0, column=0, columnspan=3, sticky="w")
     ttk.Label(frm, foreground="#666", wraplength=560, justify="left", text=(
         "Edit a dynasty, owner mode or roster save with the game closed. Each change backs up the save first "

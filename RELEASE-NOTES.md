@@ -1,9 +1,9 @@
 # MVP05-Plus Beta 4.1
 
-The Dynasty/Roster Save Editor, with roster saves, trades, free agents, call-ups, lineups and much more, and deeper League News.
+The Dynasty/Roster/Owner Save Editor, with roster saves, trades, free agents, call-ups, lineups and much more, and deeper League News.
 
-## Dynasty/Roster Save Editor
-The Dynasty Save Editor now opens roster saves too, and is renamed to match. With a roster save picked, the tabs that need a season are hidden. The save is backed up before each change, as before.
+## Dynasty/Roster/Owner Save Editor
+The Dynasty Save Editor now opens roster and owner mode saves too, is renamed to match, and is first in the Tools tab. With a roster save picked, the tabs that need a season are hidden. The save is backed up before each change, as before.
 - **Players** (new tab): find a player once and his *Ratings*, *Pitching*, *Player Info* and *Details* are tabs inside it. The *Pitching* tab is hidden for a hitter. The old *Pitching* and *Ratings* tabs moved in here.
 - **Player Info** (new): name, number, bats, throws, height, weight and birth date. In a dynasty, his injury's days left, and *Heal* (or *Lift suspension*). A healed player stays on the injured list until you activate him in the game.
 - **Positions:** a position player's position and secondary on the *Ratings* tab, with the secondary positions the game's Edit Player screen offers (any other position, OF, IF or UTIL). A pitcher's position, SP or RP, is on the *Pitching* tab.
