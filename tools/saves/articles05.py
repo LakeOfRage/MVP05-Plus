@@ -2731,7 +2731,7 @@ def mood_articles(x, c):
                 "It's up to the manager now: more innings, a trade, or more of the same.",
                 "The manager has a decision to make.", "It's the manager's move.",
                 "The ball's in the manager's court.")
-    if 0 < deadline - x.today <= 45:
+    if 0 < deadline - x.today <= 45 and x.save.get("trade_deadline", True):
         nxt = P("n", "With the trade deadline coming, he's a name to watch.",
                 f"If nothing changes, he could be on the move before the deadline.",
                 f"The deadline is {N._num((deadline - x.today) // 7)} week{'s' if (deadline - x.today) // 7 != 1 else ''} "
@@ -4863,8 +4863,8 @@ def first_games(x, k, since, seed):
 
 # ---- the trade deadline -----------------------------------------------------------------------------------------
 def deadline_articles(x, c):
-    """(as of the deadline: its standings; see _deadline_articles)"""
-    if not x.today:
+    """(as of the deadline: its standings; see _deadline_articles; none with the dynasty's Trade Deadline off)"""
+    if not x.today or not x.save.get("trade_deadline", True):
         return []
     now = N.day(x.today)
     deadline = datetime.date(now.year, *N.DEADLINE)

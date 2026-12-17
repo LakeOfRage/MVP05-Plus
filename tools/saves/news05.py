@@ -518,6 +518,12 @@ def in_postseason(save):
     return 0 < len(save["games"]) <= 41
 
 
+def trade_deadline_on(x):
+    """the dynasty's Trade Deadline setting (payload 0xF8, the options object's field 0x1D8: FORMAT_NOTES); True when
+    the payload is too short to say"""
+    return len(x) < 0xFC or struct.unpack_from("<I", x, 0xF8)[0] != 0
+
+
 def read_save(data):
     """{name, kind, records {index: (W, L)}, games [...], trades, moves, injuries, user} from an Xbox save."""
     name, kind, x = _payload(data)
@@ -573,7 +579,8 @@ def read_save(data):
         user = struct.unpack_from("<I", x, marks[len(marks) - 3] + 8)[0]
     return dict(name=name, kind=kind, records=records, games=games, trades=trades, moves=moves, hurt=hurt, blocks=blocks,
                 names=names, rosters=rosters, placed=placed, listed=listed, feed=feed, user=user, history=history,
-                careers=careers, contracts=contracts, positions=positions, born=born, pos_codes=codes, sec_codes=second, prospects=prospect, stars=star, status=status, mood_fields=mood_fields, expect=expect, speeds=speed, fielding=fielding, ratings=ratings, pitch_ratings=pitch_ratings, staff=staff, pitch_now=pitch_now, clubs=clubs, all_stars=all_stars)
+                careers=careers, contracts=contracts, positions=positions, born=born, pos_codes=codes, sec_codes=second, prospects=prospect, stars=star, status=status, mood_fields=mood_fields, expect=expect, speeds=speed, fielding=fielding, ratings=ratings, pitch_ratings=pitch_ratings, staff=staff, pitch_now=pitch_now, clubs=clubs, all_stars=all_stars,
+                trade_deadline=trade_deadline_on(x))
 
 
 def _line(b):
@@ -3250,6 +3257,8 @@ def deadline_watch(save, db, today, rec, leader_gb, wildcard, runs, team_of, sto
     if not today:
         return None
     now = day(today)
+    if not save.get("trade_deadline", True):  # (the dynasty's Trade Deadline setting off: no deadline to watch)
+        return None
     start = datetime.date(now.year, *DEADLINE_FROM)
     if now < start and next_day and day(next_day) >= start:
         now = day(next_day)
