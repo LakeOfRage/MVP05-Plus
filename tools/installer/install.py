@@ -5970,8 +5970,14 @@ def save_editor_tool(frm, root, tk, ttk):
         btree.heading(c_, text=t_)
         btree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
     btree.grid(row=3, column=0, sticky="w")
-    lsave = ttk.Button(lcols, text="Save lineup", state="disabled")
-    lsave.grid(row=4, column=0, sticky="e", pady=(8, 0))
+    lbar = ttk.Frame(lcols)
+    lbar.grid(row=4, column=0, sticky="we", pady=(8, 0))
+    lposb = ttk.Button(lbar, text="Position \u25be")
+    lposb.pack(side="left")
+    lbenchb = ttk.Button(lbar, text="Swap with bench \u25be")
+    lbenchb.pack(side="left", padx=(6, 0))
+    lsave = ttk.Button(lbar, text="Save lineup", state="disabled")
+    lsave.pack(side="right")
     scol = ttk.Frame(lf)
     scol.grid(row=1, column=1, sticky="nw", pady=(8, 0), padx=(20, 0))
     ttk.Label(scol, text="Pitching staff").grid(row=0, column=0, sticky="w")
@@ -5981,8 +5987,14 @@ def save_editor_tool(frm, root, tk, ttk):
         stree.heading(c_, text=t_)
         stree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
     stree.grid(row=1, column=0, sticky="w")
-    ssave = ttk.Button(scol, text="Save pitching staff", state="disabled")
-    ssave.grid(row=2, column=0, sticky="e", pady=(8, 0))
+    sbar = ttk.Frame(scol)
+    sbar.grid(row=2, column=0, sticky="we", pady=(8, 0))
+    snextb = ttk.Button(sbar, text="Set as next starter", state="disabled")
+    snextb.pack(side="left")
+    sswapb = ttk.Button(sbar, text="Swap roles \u25be")
+    sswapb.pack(side="left", padx=(6, 0))
+    ssave = ttk.Button(sbar, text="Save pitching staff", state="disabled")
+    ssave.pack(side="right")
     PTEXT = "Pitcher (the day's starter)"
     NEXT = "Starts next"
     lst_ = dict(keys=[], names={}, order=[], bench=[], staff=[], next=None)
@@ -6001,6 +6013,7 @@ def save_editor_tool(frm, root, tk, ttk):
             stree.insert("", "end", iid=str(i), values=(role, lst_["names"].get(k, "?"),
                                                          NEXT if role.startswith("SP") and k == lst_["next"] else "",
                                                          mood.get(k, "")))
+        snextb.configure(state="disabled")
 
     def lfill(*_, keep=None):
         """the club's lineup and staff read from the save; keep: "staff" or "lineup", that part's unsaved changes
@@ -6156,23 +6169,78 @@ def save_editor_tool(frm, root, tk, ttk):
         finally:
             m.grab_release()
 
-    def lmenu(m, i):
+    def pos_items(pm, i):
         k, pos = lst_["order"][i]
         if pos == "P":
             return
-        pm = tk.Menu(m, tearoff=0)
         for q in lpositions():
             if q != pos:
                 who = next((lst_["names"].get(k_, "") for k_, p in lst_["order"] if p == q), "")
                 pm.add_command(label=f"{q}" + (f"  (swap with {who})" if who else ""),
                                command=lambda q=q: set_pos(i, q))
+
+    def bench_items(bm, i):
+        if lst_["order"][i][1] == "P":
+            return
+        for b, k_ in enumerate(lst_["bench"]):
+            bm.add_command(label=f"{lst_['names'].get(k_, '?')} ({lst_['pos'].get(k_, '')})",
+                           command=lambda b=b: swap_bench(i, b))
+
+    def staff_items(sm, i):
+        for j, (r_, k_) in enumerate(lst_["staff"]):
+            if j != i:
+                sm.add_command(label=f"{lst_['names'].get(k_, '?')} ({r_})", command=lambda j=j: staff_swap(i, j))
+
+    def lmenu(m, i):
+        if lst_["order"][i][1] == "P":
+            return
+        pm = tk.Menu(m, tearoff=0)
+        pos_items(pm, i)
         m.add_cascade(label="Position", menu=pm)
         if lst_["bench"]:
             bm = tk.Menu(m, tearoff=0)
-            for b, k_ in enumerate(lst_["bench"]):
-                bm.add_command(label=f"{lst_['names'].get(k_, '?')} ({lst_['pos'].get(k_, '')})",
-                               command=lambda b=b: swap_bench(i, b))
+            bench_items(bm, i)
             m.add_cascade(label="Swap in from the bench", menu=bm)
+
+    def post_under(btn, tree, items, what):
+        """the same choices as the right-click menu, under a button, for the row picked in tree"""
+        sel = tree.selection()
+        if not sel:
+            return say(f"Pick {what} first.", "#a33")
+        m = tk.Menu(btn, tearoff=0)
+        items(m, int(sel[0]))
+        if m.index("end") is None:
+            return say("Nothing to choose for that one.", "#a33")
+        try:
+            m.tk_popup(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
+        finally:
+            m.grab_release()
+
+    def set_next():
+        sel = stree.selection()
+        if not sel:
+            return
+        i = int(sel[0])
+        role, k = lst_["staff"][i]
+        if role.startswith("SP") and k != lst_["next"]:
+            lst_.update(next=k)
+            lrender()
+            stree.selection_set(str(i))
+            snext_state()
+
+    def snext_state(*_):
+        sel = stree.selection()
+        ok = False
+        if sel:
+            role, k = lst_["staff"][int(sel[0])]
+            ok = role.startswith("SP") and k != lst_["next"]
+        snextb.configure(state="normal" if ok else "disabled")
+
+    lposb.configure(command=lambda: post_under(lposb, ltree, pos_items, "a hitter in the batting order"))
+    lbenchb.configure(command=lambda: post_under(lbenchb, ltree, bench_items, "a hitter in the batting order"))
+    sswapb.configure(command=lambda: post_under(sswapb, stree, staff_items, "a pitcher"))
+    snextb.configure(command=set_next)
+    stree.bind("<<TreeviewSelect>>", snext_state, add="+")
 
     def bmenu(m, b):
         hm = tk.Menu(m, tearoff=0)
@@ -6184,12 +6252,9 @@ def save_editor_tool(frm, root, tk, ttk):
     def smenu(m, i):
         role, k = lst_["staff"][i]
         if role.startswith("SP") and k != lst_["next"]:
-            m.add_command(label="Set as next starter", command=lambda: (lst_.update(next=k), lrender(),
-                                                                              stree.selection_set(str(i))))
+            m.add_command(label="Set as next starter", command=set_next)
         sm = tk.Menu(m, tearoff=0)
-        for j, (r_, k_) in enumerate(lst_["staff"]):
-            if j != i:
-                sm.add_command(label=f"{lst_['names'].get(k_, '?')} ({r_})", command=lambda j=j: staff_swap(i, j))
+        staff_items(sm, i)
         m.add_cascade(label="Swap roles with", menu=sm)
 
     ltree.bind("<Button-3>", lambda ev: popup(ltree, ev, lmenu))
@@ -6226,7 +6291,7 @@ def save_editor_tool(frm, root, tk, ttk):
 
     ttk.Label(lf, foreground="#666", wraplength=600, justify="left", text=(
         "Drag a player to move him in the order or to swap him with the bench, and a pitcher onto another to swap "
-        "roles. Right-click for positions, swaps and who starts next. Mood is each player's happiness out of 100 (the "
+        "roles. Or pick one and use the buttons (or right-click). Mood is each player's happiness out of 100 (the "
         "Contract tab has why). Without the DH the pitcher bats, and it's "
         "whoever starts that day. The game may rework a computer club's lineups as it plays.")).grid(
         row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
