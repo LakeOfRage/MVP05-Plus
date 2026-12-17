@@ -2245,6 +2245,25 @@ TWEAKS = {
           "Longer (150%): a 20-day injury lasts 30 days": 150,
           "Much longer (200%): a 20-day injury lasts 40 days": 200,
           "Longest (300%): a 20-day injury lasts 60 days": 300}),
+        ("playing_time_hitters", "Hitters' playing time",
+         "How much a hitter has to play to be happy with his role. By default, a hitter whose status is Everyday wants "
+         "more than 3.5 plate appearances a team game; Indispensable 4.2, Situational 2.65, Backup 1.35 (the Save "
+         "Editor's Contract tab shows a player's).",
+         {"Much easier (60%): Everyday wants 2.1 a game": 60,
+          "Easier (75%): Everyday wants 2.6 a game": 75,
+          "A little easier (90%): Everyday wants 3.2 a game": 90,
+          "MVP 05 Default (100%): Everyday wants 3.5 a game": 100,
+          "A little harder (110%): Everyday wants 3.9 a game": 110,
+          "Harder (120%): Everyday wants 4.2 a game": 120}),
+        ("playing_time_pitchers", "Pitchers' playing time",
+         "How much a pitcher has to pitch to be happy with his role: starts for a starter, games for a reliever. "
+         "By default, a reliever wants more than 16 games by his club's 40th, and a starter in the rotation a "
+         "start every five games to count as an Ace.",
+         {"Much easier (50%): a reliever wants more than 8 games by the 40th": 50,
+          "Easier (75%): a reliever wants more than 12 games by the 40th": 75,
+          "MVP 05 Default (100%): a reliever wants more than 16 games by the 40th": 100,
+          "Harder (125%): a reliever wants more than 20 games by the 40th": 125,
+          "Much harder (150%): a reliever wants more than 24 games by the 40th": 150}),
         ("dev_speed", "Player development",
          "The chance a player's ratings go up in the off-season, by his age and star level. By default, a "
          "25-year-old 3-star has a 60% chance, and 3-stars and better always go up until 23.",
@@ -4246,8 +4265,8 @@ def tools_tab(tabs, root, tk, ttk):
         "are in the game too: F10, or hold Back + Start (Z + Start on a GameCube controller).")).grid(
         row=1, column=0, columnspan=2, sticky="w", pady=(0, 10))
     tools = [
-        ("Dynasty Adjustments", "Pitchers' rest, injury length, player development, aging, retirement, contract "
-         "prices, re-signing and rookies. Set here, used the next time the game starts.",
+        ("Dynasty Adjustments", "Pitchers' rest, injury length, playing time, player development, aging, retirement, "
+         "contract prices, re-signing and rookies. Set here, used the next time the game starts.",
          adjustments_tool("Dynasty", "Dynasty Adjustments",
                           "Changes to how a dynasty runs, built into MVP05-Plus. Your game files stay as they "
                           "are.")),
@@ -5121,6 +5140,16 @@ def save_editor_tool(frm, root, tk, ttk):
                 width=8).grid(row=0, column=1, pady=1)
     ttk.Label(cgrid, text="Years left (this season counts)").grid(row=0, column=2, sticky="w", padx=(24, 4))
     ttk.Spinbox(cgrid, textvariable=cyears, from_=1, to=E.MAX_YEARS, increment=1, width=4).grid(row=0, column=3)
+    # his status: the role he expects (the game's Current Contract screen), and how his playing time measures up
+    clevel, crole = tk.StringVar(), tk.StringVar()
+    ttk.Label(cgrid, text="Status").grid(row=1, column=0, sticky="w", padx=4, pady=(4, 0))
+    cstat = ttk.Frame(cgrid)
+    cstat.grid(row=1, column=1, columnspan=3, sticky="w", pady=(4, 0))
+    ttk.Combobox(cstat, textvariable=clevel, values=list(E.LEVELS), state="readonly", width=5).pack(side="left")
+    crole_box = ttk.Combobox(cstat, textvariable=crole, state="readonly", width=14)
+    crole_box.pack(side="left", padx=(6, 0))
+    cplay = ttk.Label(cf, text="", foreground="#555", wraplength=540, justify="left")
+    cplay.grid(row=7, column=0, columnspan=2, sticky="w", pady=(4, 0))
     cinfo = ttk.Label(cf, text="", foreground="#555")
     cinfo.grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
     cmoney = ttk.Label(cf, text="", foreground="#555", wraplength=540, justify="left")
@@ -5154,6 +5183,22 @@ def save_editor_tool(frm, root, tk, ttk):
                 out += (" That's over budget: the game will ask to let the CPU cut your rosters before you can go on "
                         "(raise it in the Budget tab, or trim the payroll, to avoid it).")
         return out
+
+    def playing_time_line(e, k):
+        """ "Playing time: Everyday (3.8 plate appearances a game) for a status of MLB Indispensable: happy." """
+        try:
+            import settings as ST_
+            cfg = ST_.read(root)
+            r = e.playing_time(k, cfg.get("playing_time_hitters", 100), cfg.get("playing_time_pitchers", 100))
+        except Exception:
+            r = None
+        if not r:
+            return "His playing time is checked for big-leaguers in a dynasty."
+        if r["early"]:
+            return f"Too early to judge his playing time ({r['games']} games): he's content with his role for now."
+        return (f"Used as: {r['earned']} ({r['use']}). Status {r['expected']}, so he's {r['feel']} with his role "
+                f"({r['score']} of 24)."
+                + (" Starts are estimated: the save doesn't keep them." if r["rough"] else ""))
 
     def money_update(*_):
         if st.get("ck") is None or "ce" not in st:
@@ -5192,6 +5237,16 @@ def save_editor_tool(frm, root, tk, ttk):
             cpay.set("0.3"), cyears.set(1)
             cinfo.configure(text="No contract now (a minor leaguer the game hasn't signed).")
         money_update()
+        try:
+            stt = e.status(k)
+            crole_box.configure(values=list(E.STATUS_PIT if stt["pitcher"] else E.STATUS_HIT))
+            clevel.set(stt["level"]), crole.set(stt["role"])
+            st["cstatus"] = (stt["level"], stt["role"])
+            cplay.configure(text=playing_time_line(e, k), foreground="#555")
+        except Exception:
+            clevel.set(""), crole.set("")
+            st["cstatus"] = None
+            cplay.configure(text="")
         csave.configure(state="normal")
 
     def csave_go():
@@ -5205,12 +5260,15 @@ def save_editor_tool(frm, root, tk, ttk):
                 raise E.EditError("give the pay and the years as numbers")
             over = "over budget" in money_line(e, k, pay)
             e.set_contract(k, pay, years)
+            if st.get("cstatus") and (clevel.get(), crole.get()) != st["cstatus"]:
+                e.set_status(k, clevel.get(), crole.get())
             e.write(root, "Save Editor - contract")
         except Exception as ex:
             return say(f"Nothing was changed: {ex}.", "#a33")
         load_saves()
         cshow()
-        say(f"Saved {e.name(k)}'s contract. The old save is in Saves > Backups." + (
+        say(f"Saved {e.name(k)}'s contract{' and status' if any('status' in c for c in e.changed) else ''}. "
+            "The old save is in Saves > Backups." + (
             " Your team is over its budget now: the game will ask to let the CPU cut your rosters." if over else ""),
             "#b26b00" if over else "#1a7f37")
 

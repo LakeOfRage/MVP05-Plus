@@ -390,8 +390,15 @@ and contract, each out of 25, weighted by a blend of [0.2, 0.2, 0.2, 0.4] and on
   expected - earned: 2 or more 24, 1 18, 0 13, -1 8, -2 or less 0. The batting order doesn't count.
 - Team (0x45F910): the club's winning percentage in buckets (.600 .550 .500 .475 .425 .375, 0x6360E8) by his star
   level (rows at 0x5AF10C).
-- Individual and contract: not worked out yet. The contract sentence doesn't follow pay against value (Greinke,
-  $3.8M, "paid what he's worth"; Webb, $2.8M, "vastly underpaid").
+- Contract: from three fields of the player record set with his contract: f34 (0, 9 or 17 points: 0x5AF0FC), f35
+  (0, 2 or 4: 0x5AF100) and f36 (0-4, or 8, 13, 18, 24 for 9-12: 0x5AF0EC). Most players are 2, 2, 2 (23); the
+  screens' "vastly underpaid" (Webb) is 0, 0, 2 and "really unhappy" 0, 2, 0. f34 is 0 for most one-year deals.
+- Individual (0x4741D0): his own season's numbers (hitting or pitching rates against set marks) and his earned role.
+  Not worked out in full.
+- The total (0x474BF0): the four parts' weights are a blend, by a 0-15 value from the club (0x1ACF30 2), of the
+  default [0.2, 0.2, 0.2, 0.4] and the row of 0x636098 picked by his f1B (0-3). The role part also scales the
+  individual and team parts (0.5 + 0.5 x role / its most), and the sum is made 0-100.
+- In a contract talk (0x462C35) the role a player asks for is capped at his status while he's under contract.
 
 ## Fielding / Running ratings (the Edit Player screen)
 

@@ -5,4 +5,5 @@
 // (rookie.big's retire.csv and star.csv). Changed copies go in the "tweaks" overlay folder beside the exe.
 namespace dynastydata {
 void Apply();  // at start, after the settings, before boot
+void PlayingTime();  // the image in memory, before it runs: the playing time players expect (Dynasty Adjustments)
 }

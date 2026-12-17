@@ -17,6 +17,7 @@ def run(src):
     r=ed.ratings(k); r["contact_r"]=min(100,r["contact_r"]+5); ed.set_ratings(k,**r)
     ed.set_positions(k,4,13); i=ed.info(k); ed.set_info(k,5,i["bats"],i["throws"],i["height"],i["weight"]+5,i["born"])
     ed.set_name(k,"Michael","Sweeney"); ed.set_contract(k, 9_000_000, 3)
+    ns=("AAA","Backup") if ed.status(k)["role"]!="Backup" else ("AAA","Everyday"); ed.set_status(k,*ns)
     p=ed.pitches(g); ed.set_pitching(g, 90, p["fastball"]["control"], p["fastball"]["velocity"])
     ed.set_details(k, discipline=90, stance=12)
     L=ed.lineups(KC); o=L["lineups"][0]; o[0],o[1]=o[1],o[0]; ed.set_lineup(KC,0,o)
@@ -35,7 +36,7 @@ def run(src):
     ok_sig = C.verify_xbox(out) if dyn else bool(R.read(out))
     e2=E.open_save(f)
     checks = dict(sig=ok_sig, rating=e2.ratings(k)["contact_r"]==r["contact_r"], pos=e2.positions(k)==(4,13),
-        name=e2.name(k)=="Michael Sweeney", contract=e2.contract(k)==(9_000_000,3), stamina=e2.pitches(g)["stamina"]==90,
+        name=e2.name(k)=="Michael Sweeney", contract=e2.contract(k)==(9_000_000,3), status=(e2.status(k)["level"],e2.status(k)["role"])==ns, stamina=e2.pitches(g)["stamina"]==90,
         details=e2.details(k)["discipline"]==90 and e2.details(k)["stance"]==12,
         lineup=e2.lineups(KC)["lineups"][0][0]==o[0], closer=e2.lineups(KC)["roles"]["CP"]==rl["CP"], next_starter=e2.next_starter(KC)==nx,
         trade=a[0] in e2.roster(NY) and b[0] in e2.roster(KC), signed=fa in e2.roster(KC) and rel in e2.free_agents(),
@@ -43,7 +44,8 @@ def run(src):
     p_=os.path.join(d,"r.csv"); e2.export_csv(p_); checks["csv"]=len(open(p_).readlines())>3000
     if dyn:
         s=N.read_save(out); s["ledger"]={}; news=N.build(s, db); checks["news"]=bool(news["stories"])
-        res=E.compare(src, f, club=lambda i: db.club(db.franchises[i])); checks["compare"]=any(n=="Michael Sweeney" for n,_ in res)
+        res=E.compare(src, f, club=lambda i: db.club(db.franchises[i])); checks["compare"]=any(n=="Michael Sweeney" and any(c.startswith("status") for c in ch) for n,ch in res)
+        checks["playing_time"]=e2.playing_time(g) is not None
     print(src.split("/")[-1], "all ok" if all(checks.values()) else {k_:v for k_,v in checks.items() if not v})
 for src in sys.argv[2:]:
     run(src)

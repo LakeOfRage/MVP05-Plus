@@ -56,6 +56,7 @@ control at +7, velocity at +14), each pitch's type in the four bits at 59, 85, 1
 """
 import datetime
 import os
+import collections
 import struct
 
 import news05 as N
@@ -150,6 +151,7 @@ DETAILS += [(n, t, "rec", b, w, "n") for n, t, b, w in (
 DETAIL = {d[0]: d for d in DETAILS}
 SPRAY = (("lf", "cf", "rf"), ("hr", "fly", "ld", "gb"))
 LINE_POS = ("P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH")
+LEVELS, STATUS_HIT, STATUS_PIT = N.STATUS_LEVELS, N.STATUS_HIT, N.STATUS_PIT  # (the status: news05.role_check)
 LINEUPS = ("vs RHP with DH", "vs RHP without DH", "vs LHP with DH", "vs LHP without DH")
 ROLES = ("SP", "LR", "MR", "SU", "CP")
 ROLE_NAMES = dict(SP="Starters", LR="Long relief", MR="Middle relief", SU="Setup", CP="Closer")
@@ -1220,6 +1222,63 @@ class Editor:
             f"{days} day{'s' if days != 1 else ''} left on his {'suspension' if sus else 'injury'}" if days
             else "suspension lifted" if sus else "healed"))
 
+    def status(self, k):
+        """the role he expects, the Current Contract screen's status: dict(level "MLB" ... "A", role ("Indispensable"
+        ... "Backup" for a hitter, "Ace" ... "Relief" for a pitcher), pitcher, code: f32, FORMAT_NOTES "Player mood")"""
+        v = _fields(_record(self.x, self._row(k))[1])["f32"]
+        pit = self.positions(k)[0] in PITCHER
+        names = STATUS_PIT if pit else STATUS_HIT
+        q, r = divmod(v, len(names))
+        return dict(level=LEVELS[q] if q < len(LEVELS) else "?", role=names[r], pitcher=pit, code=v)
+
+    def set_status(self, k, level, role):
+        """the role he expects: level one of LEVELS, role one of STATUS_HIT (a hitter) or STATUS_PIT (a pitcher)"""
+        pit = self.positions(k)[0] in PITCHER
+        names = STATUS_PIT if pit else STATUS_HIT
+        if level not in LEVELS or role not in names:
+            raise EditError(f"a {'pitcher' if pit else 'hitter'}'s status is one of " + ", ".join(names))
+        code = LEVELS.index(level) * len(names) + names.index(role)
+        if code == self.status(k)["code"]:
+            return
+        o, r = _record(self.x, self._row(k))
+        _set_fields(r, f32=code)
+        self.x[o:o + 60] = bytes(r[36:] + r[:36])
+        self.changed.append(f"{self.name(k)}: status {level} {role}")
+
+    def playing_time(self, k, hitters=100, pitchers=100):
+        """how the game scores his role (N.role_check): the role his playing time earns against the one he expects.
+        hitters/pitchers: the Dynasty Adjustments' percent of the game's marks. dict(games, expected, earned (names),
+        use (his numbers, in words), score 0-24, feel, rough (a pitcher's starts are estimated), early (under 15
+        games)); None outside a big-league club or a season"""
+        club = self.save["placed"].get(k)
+        rec = (self.save.get("records") or {}).get(club)
+        if self.rosters or club is None or rec is None:
+            return None
+        games = sum(rec)
+        st = self.status(k)
+        names = STATUS_PIT if st["pitcher"] else STATUS_HIT
+        year = max((r["year"] for rs in self.save["history"].values() for r in rs), default=0)
+        s = collections.Counter()
+        for r in self.save["history"].get(k, []):
+            if r["year"] == year and r["batter"] != st["pitcher"]:
+                s.update(r["stats"])
+        rot = st["pitcher"] and k in self.lineups(club)["roles"]["SP"]
+        c = N.role_check(st["code"], st["pitcher"], games, s, rot, hitters, pitchers)
+        if not st["pitcher"]:
+            pa = s["ab"] + s["bb"] + s["sf"]
+            use = f"{c['pa']:.1f} plate appearances a game ({pa} in {games} games)"
+        else:
+            g, sv = s["g"], s["sv"]
+            use = (f"about {c['starts']} start{'s' if c['starts'] != 1 else ''}, {g} game{'s' if g != 1 else ''}"
+                   + (f", {sv} save{'s' if sv != 1 else ''}" if sv else "") + f" in {games} team games"
+                   + (", in the rotation" if rot else ""))
+        e_ = c["earned"]
+        score = c["score"]
+        feel = "happy" if score >= 18 else "content" if score == 13 else "unhappy" if score == 8 else "very unhappy"
+        return dict(games=games, expected=f"{st['level']} {st['role']}",
+                    earned=names[e_] if e_ < len(names) else f"below {names[-1]}", use=use, score=score, feel=feel,
+                    rough=st["pitcher"], early=games < 15)
+
     def heal(self, k):
         self.set_injury_days(k, 0)
 
@@ -1381,6 +1440,9 @@ def compare(old, new, club=None):
                                  ("born", lambda v: f"born {v}")):
                     if ia[f_] != ib[f_]:
                         ch.append(f"{show(ia[f_])} to {show(ib[f_])}")
+                ta, tb = a.status(k), b.status(k)
+                if ta["code"] != tb["code"]:
+                    ch.append(f"status {ta['level']} {ta['role']} to {tb['level']} {tb['role']}")
                 ja, jb = a.injury(k), b.injury(k)
                 if bool(ja) != bool(jb):
                     ch.append(f"hurt: {jb[1]} days" if jb else "healed")

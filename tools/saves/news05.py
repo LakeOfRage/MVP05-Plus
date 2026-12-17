@@ -553,7 +553,7 @@ def read_save(data):
     for i in range(min(struct.unpack_from("<I", x, end + 1872)[0], 32)):
         k, a, _, w, d1, _ = struct.unpack_from("<IIIIHH", x, end + 1876 + 20 * i)
         feed.append(dict(key=k, value=a, kind=(w >> 2) & 0x3F, word=w, day=d1))
-    names, hurt, contracts, (positions, born, codes, second, prospect, speed, fielding, star) = _players(x)
+    names, hurt, contracts, (positions, born, codes, second, prospect, speed, fielding, star, status) = _players(x)
     rosters = _rosters(x)
     ratings = _ratings(x)
     pitch_ratings = _pitch_ratings(x)
@@ -569,7 +569,7 @@ def read_save(data):
         user = struct.unpack_from("<I", x, marks[len(marks) - 3] + 8)[0]
     return dict(name=name, kind=kind, records=records, games=games, trades=trades, moves=moves, hurt=hurt, blocks=blocks,
                 names=names, rosters=rosters, placed=placed, listed=listed, feed=feed, user=user, history=history,
-                careers=careers, contracts=contracts, positions=positions, born=born, pos_codes=codes, sec_codes=second, prospects=prospect, stars=star, speeds=speed, fielding=fielding, ratings=ratings, pitch_ratings=pitch_ratings, staff=staff, clubs=clubs, all_stars=all_stars)
+                careers=careers, contracts=contracts, positions=positions, born=born, pos_codes=codes, sec_codes=second, prospects=prospect, stars=star, status=status, speeds=speed, fielding=fielding, ratings=ratings, pitch_ratings=pitch_ratings, staff=staff, clubs=clubs, all_stars=all_stars)
 
 
 def _line(b):
@@ -1134,6 +1134,7 @@ def _players(x):
     names, hurt, contracts, positions, born, codes, second, prospect, speed = {}, [], {}, {}, {}, {}, {}, {}, {}
     star = {}
     fielding = {}
+    status = {}
     for i in range(3250):
         key, row, _ = struct.unpack_from("<III", x, start + 8 + 12 * i)
         if row >= 3250:
@@ -1149,6 +1150,7 @@ def _players(x):
             names[key] = " ".join(f"{first} {last}".split())
         f = L.xb_fields(r)
         prospect[key] = f.get("f17", 0)  # (the top-prospect flag, the database's column 43)
+        status[key] = f.get("f32", 0)  # (the role he expects, the Current Contract screen's status: role_check())
         # (star power, 0-4: bits 404-406 of the turned record, the toolkit's 116; the save's own, which a dynasty's
         # new players have where their reused key's database row has a retired player's)
         star[key] = (int.from_bytes(r, "little") >> 404) & 7
@@ -1176,7 +1178,7 @@ def _players(x):
         second[key] = (bits >> 345) & 15
         positions[key] = ("LHP" if left else "RHP") if code in (0, 10) else \
             {1: "C", 2: "1B", 3: "2B", 4: "3B", 5: "SS", 6: "LF", 7: "CF", 8: "RF", 9: "DH"}.get(code, "")
-    return names, hurt, contracts, (positions, born, codes, second, prospect, speed, fielding, star)
+    return names, hurt, contracts, (positions, born, codes, second, prospect, speed, fielding, star, status)
 
 
 def _rating_15(v):
@@ -1431,6 +1433,75 @@ def read_before(data):
 
 
 ROLE_KEYS = ("SP", "LR", "MR", "SU", "CP")
+
+# a player's status (the role he expects, f32: FORMAT_NOTES "Player mood") and how the game scores his playing time
+# against it (default.xbe 0x45FBA0): the parts of his happiness that League News and the Save Editor show
+STATUS_LEVELS = ("MLB", "AAA", "AA", "A")
+STATUS_HIT = ("Indispensable", "Everyday", "Situational", "Backup")
+STATUS_PIT = ("Ace", "Starter", "Spot Starter", "Closer", "Relief")
+PA_MARKS = (4.2, 3.5, 2.65, 1.35)  # (plate appearances a team game: Indispensable, Everyday, Situational, Backup)
+# a pitcher's marks by each 20 team games (0x5AF174): starts to be an Ace in the rotation, starts to be a Starter or a
+# Spot Starter out of it, games to be Relief
+PT_MARKS = ((1, 4, 8, 12, 16, 20, 24, 28, 32), (1, 3, 7, 10, 13, 17, 20, 23, 27), (1, 1, 3, 5, 7, 9, 11, 13, 15),
+            (1, 7, 16, 25, 34, 43, 52, 60, 68))
+
+
+def role_check(code, pitcher, games, s, rotation=False, hitters=100, pitchers=100):
+    """How the game scores a big-leaguer's role: code his status (f32), games his club's, s his season's numbers
+    (ab, bb, sf; g, outs, sv), rotation whether he's in his club's; hitters/pitchers the Dynasty Adjustments' percent
+    of the game's marks. dict(earned (0 = Indispensable/Ace ... past the last: below it), score 0-24 (13 before 15
+    games), pa (a game), starts (estimated: the save keeps no starts))"""
+    names = STATUS_PIT if pitcher else STATUS_HIT
+    n = len(names)
+    b = min(games // 20, 8)
+    pa = starts = None
+    if not pitcher:
+        pa = (s.get("ab", 0) + s.get("bb", 0) + s.get("sf", 0)) / games if games else 5.0
+        earned = next((i for i, m in enumerate(PA_MARKS) if pa > m * hitters / 100), n + 4 if games > 20 else 0)
+    else:
+        a, b_, c, d = (max(1, round(t[b] * pitchers / 100)) for t in PT_MARKS)
+        g, outs = s.get("g", 0), s.get("outs", 0)
+        starts = max(0, min(g, round((outs - 3 * g) / 12))) if g else 0  # (15 outs a start, 3 a relief outing)
+        if rotation:
+            earned = 0 if starts >= a else 1
+        elif starts >= b_:
+            earned = 1
+        elif starts >= c:
+            earned = 2
+        elif games and s.get("sv", 0) / games >= 0.2 * pitchers / 100:
+            earned = 3
+        else:
+            earned = 4 if g > d else 5 if g > d // 2 else 6
+    if games < 15:
+        score = 13
+    elif earned <= 1:
+        score = 24
+    else:
+        d_ = code - earned
+        score = 24 if d_ >= 2 else 18 if d_ == 1 else 13 if d_ == 0 else 8 if d_ == -1 else 0
+    return dict(earned=earned, score=score, pa=pa, starts=starts)
+
+
+def playing_time_marks(root):
+    """the Dynasty Adjustments' playing_time_hitters and playing_time_pitchers (percent of the game's marks; 100 when
+    unset), from the settings file beside the game"""
+    out = [100, 100]
+    try:
+        with open(os.path.join(root, "mvp05-settings.toml"), encoding="utf-8") as f:
+            for line in f:
+                m = re.match(r"\s*playing_time_(hitters|pitchers)\s*=\s*(\d+)", line)
+                if m:
+                    out[m.group(1) == "pitchers"] = int(m.group(2))
+    except (OSError, TypeError):
+        pass
+    return tuple(out)
+
+
+def status_name(code, pitcher):
+    names = STATUS_PIT if pitcher else STATUS_HIT
+    q, r = divmod(code, len(names))
+    return f"{STATUS_LEVELS[q] if q < len(STATUS_LEVELS) else '?'} {names[r]}"
+
 LINE_POS = ("P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH")
 
 

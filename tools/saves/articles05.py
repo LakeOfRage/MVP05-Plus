@@ -2435,13 +2435,16 @@ def club_moves(x, c):
 
 # ---- unhappy players -------------------------------------------------------------------------------------------------
 # The game's Current Contract screen says how each player feels about his playing time ("He is not at all happy with
-# his amount of playing time"); the save keeps no such value (checked against 88 players' screens from the 2007
-# deadline save: no field in the player records or the per-player tables follows it), the game works it out from his
-# playing time against his role. So League News works out the same thing, for the extreme cases only: a hitter good
-# enough to play every day who's getting well under half a regular's at-bats, or a good reliever who's barely pitched
-# (both checked against those screens: the players it picks are the ones the game has "not at all happy" or "really
-# unhappy"). One story a week across the league at most, one a season for a player; kept in the ledger
+# his amount of playing time"). It's the role part of his happiness: the status he expects (the save's f32) against
+# the role his playing time earns (news05.role_check, the game's own rule: FORMAT_NOTES "Player mood"). League News
+# tells the worst cases only, a role score of 0 (the game's "not at all happy" and "really unhappy"), for players good
+# enough to be a story. One story a week across the league at most, one a season for a player; kept in the ledger
 # (led["moods"]) so later stories (a trade, a new contract, a big game) can call back to it.
+# What his status says he came in expecting (a sentence's end: "He expected to ...")
+EXPECTS = {"Indispensable": "be a fixture in the lineup", "Everyday": "be a regular",
+           "Situational": "play a few times a week", "Backup": "get the odd start",
+           "Ace": "front the rotation", "Starter": "be in the rotation", "Spot Starter": "make spot starts",
+           "Closer": "close games", "Relief": "pitch regularly out of the bullpen"}
 MOOD_QUOTES_BAT = (
     ('"I\'m not happy with the amount of time I\'m playing," {L} said. "I want to be in the lineup every day."'),
     ('"I feel like I\'m not playing as much as I was told I would," {L} said. "That\'s hard."'),
@@ -2493,6 +2496,8 @@ def mood_articles(x, c):
     g_ = dict(day=x.today)
     moved = {m_["player"] for m_ in x.save.get("moves") or [] if x.today - m_["day"] <= 30}  # (a call-up: not yet)
     cands = []
+    marks = N.playing_time_marks(x.db.root)
+    status = x.save.get("status") or {}
     for i, ks in x.save["rosters"].items():
         if i >= len(x.db.franchises):
             continue
@@ -2500,43 +2505,28 @@ def mood_articles(x, c):
         G = x.stats["games"].get(t, 0)
         if G < 20 or not any(not q["played"] and t in (q["home"], q["away"]) for q in x.save["games"]):
             continue  # (too early, or the club's season is over)
+        rot = set(((x.save.get("clubs") or {}).get(i) or {}).get("roles", {}).get("SP", []))
         for k in ks:
             m = moods.get(str(k))
             if m and m.get("season") == x.year or k in hurt_now or k in hurt_year or k in moved or \
-                    moved_this_year(x, g_, k):
+                    moved_this_year(x, g_, k) or k not in status:
                 continue
             if x.service(k) < 1 and x.age(k) and x.age(k) < 24:
                 continue  # (a rookie learning in a part-time role: not a story)
+            pit = x.is_pitcher(k)
+            st = x.stats["pit" if pit else "bat"].get(k)
+            if st is not None and st.team != t:
+                continue  # (traded this season: his numbers are split)
+            rc = N.role_check(status[k], pit, G, st or {}, k in rot, *marks)
             v = x.value(k)
-            if x.is_pitcher(k):
-                st = x.stats["pit"].get(k)
-                if x.role(k)[0] != "RP" or not st or st.team != t or v < 0.4 or st.get("sv", 0) >= 3:
-                    continue  # (a closer's innings are few by design)
-                ipg = st.get("outs", 0) / 3 / G
-                if ipg < 0.25 and 0.1 * G <= st.get("g", 0) < 0.3 * G:
-                    cands.append((v * (0.35 - ipg) * 10, k, t, "pen", ipg))
-            else:
-                st = x.stats["bat"].get(k)
-                if not st or st.team != t or v < 0.5 or st.get("g", 0) < 0.2 * G or st.get("ab", 0) < 15 or \
-                        st.get("ab", 0) >= 2.6 * st.get("g", 1):
-                    continue  # (in and out of the lineup, not called up late or back from an injury: when he
-                    # plays, he isn't starting)
-                use = st.get("ab", 0) / G
-                need = 2.0 if x.db.pos(k) == "C" else 2.4
-                if use >= need:
-                    continue
-                # (good enough to play: no one at his position playing more is clearly better)
-                role_ = x.role(k)[0]
-                ahead = [q for q in ks if q != k and not x.is_pitcher(q) and x.role(q)[0] == role_ and
-                         (x.stats["bat"].get(q) or {}).get("ab", 0) > st.get("ab", 0)]
-                if any(x.value(q) > v + 0.05 for q in ahead):
-                    continue
-                cands.append((v * (need + 0.2 - use), k, t, "bat", use))
+            if rc["score"] > 0 or v < (0.4 if pit else 0.5):
+                continue  # (the game's worst cases only, and a player good enough to be a story)
+            use = (st or {}).get("outs", 0) / 3 / G if pit else (st or {}).get("ab", 0) / G
+            top = (status[k] % (5 if pit else 4)) <= 1  # (an Indispensable or Everyday hitter, an Ace or Starter)
+            cands.append((v * (1.3 if top else 1.0), k, t, "pen" if pit else "bat", use))
     if not cands:
         return out
     sev, k, t, kind, use = max(cands)
-    if sev < 0.5:
-        return out
     seed = f"{k}{x.year}mood"
     P = lambda tag, *o: pick(seed + tag, *o)
     nm, L, club, full = x.name(k), x.last(k), x.club(t), x.full(t)
@@ -2655,6 +2645,11 @@ def mood_articles(x, c):
     sk = skills_note(x, k, seed + "sk")
     if sk:
         did = (did + " " if did else "") + sk.split(". ")[0].rstrip(".") + "."
+    code_ = (x.save.get("status") or {}).get(k)
+    if code_ is not None:  # (what his status says he came in expecting: the game's measure)
+        r_ = (N.STATUS_PIT if kind == "pen" else N.STATUS_HIT)[code_ % (5 if kind == "pen" else 4)]
+        facts += " " + P("e", f"He expected to {EXPECTS[r_]}.", f"He came in expecting to {EXPECTS[r_]}.",
+                         f"He was counting on a chance to {EXPECTS[r_]}.")
     blocks = [("p", lede + " " + facts), ("p", quote)]
     if did or why:
         blocks.append(("p", " ".join(z for z in (did, why) if z)))

@@ -12,9 +12,10 @@ The Dynasty Save Editor now opens roster saves too, and is renamed to match. Wit
 - **Who starts next:** the Lineups tab shows which starter the game will use next, and you can change it by right-clicking a starter and choosing *Set as next starter*. After a spot start throws the rotation off, you can set it back without reordering your starters.
 - **Trade** (new tab): up to three players a side between two big-league clubs, hitters for hitters and pitchers for pitchers, each taking the other's spot in the lineup or rotation. In a dynasty it goes into the game's trade log, so the game and League News show it as a trade.
 - **Transactions** (new tab): *Sign Free Agents* and *Call Ups/Send Downs*, as the game names them. The player signed or called up takes the roster spot of the one let go or sent down. In a dynasty you give a free agent his contract, and both moves go into the game's transactions.
+- **Status and playing time** (*Contract* tab): a player's status, the role he expects (MLB Indispensable, AA Ace and so on, as the game's Current Contract screen shows it), can now be changed. Under it, how his playing time measures up the way the game judges it: plate appearances a game for a hitter, starts and games for a pitcher, and whether that makes him happy with his role. A pitcher's starts are estimated, since the save doesn't keep them.
 - **Contracts in roster saves:** roster saves keep pay and years too, so a custom roster can carry real salaries into a new dynasty.
 - **Ratings by spreadsheet:** export every player's ratings to a CSV, change them in a spreadsheet, and import it back. Only what you changed is written. Export from a roster save and import into a dynasty to bring a roster update into a running dynasty.
-- **Compare a backup** (*Saves → Backups*): pick a save and *Compare with now* to see what changed for each player since then: clubs, contracts, ratings, positions, player info and injuries.
+- **Compare a backup** (*Saves → Backups*): pick a save and *Compare with now* to see what changed for each player since then: clubs, contracts, status, ratings, positions, player info and injuries.
 
 ## League News
 - **Players of the Month:** now a full story, with each league's player and pitcher of the month, their month and season so far, the runners-up, and the month's best and worst clubs. Hitters are now ranked by runs created, so a big month beats a hot handful of at-bats (Players of the Week too).
@@ -24,9 +25,11 @@ The Dynasty Save Editor now opens roster saves too, and is renamed to match. Wit
 - **New closers:** when a club changes its closer, who took over, where the old closer went, and how both have pitched.
 - **Trading block:** a notable player (or one of yours) newly put on his club's trading block gets a story. If he's traded, the trade story says how long he'd been shopped.
 - **Injury history:** a player's second or third trip to the injured list this season, or the same injury that sent him there before.
+- **Unhappy players:** the stories about a player unhappy with his playing time now follow the game's own rule: his status against how much he's playing. They now pick the players the game itself says are the least happy.
 - **More history kept:** League News now remembers each club's pitching roles, lineups and trading block, and each player's trips to the injured list, suspensions and prospect and star changes, plus the standings on each day it's run. It builds up from your first run.
 
 ## Launcher
+- **Playing time** (*Dynasty Adjustments*): set how much hitters and pitchers have to play to be happy with their role. By default, an Everyday hitter wants more than 3.5 plate appearances a game and a reliever more than 16 games by his club's 40th.
 - **Settings save automatically:** *Display*, *Graphics*, *Audio* and *Dynasty Adjustments* now save as soon as you change something, so there's no Save button to forget.
 - **Low res pixels:** *Sharp pixels* is now called *Low res pixels*. It was being turned on for a sharper picture, when it does the opposite: it draws the game at the console's own low resolution (720 in Xbox 720p mode, otherwise 480). The Display settings now say when it's on and the render scale isn't being used.
 

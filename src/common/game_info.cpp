@@ -32,6 +32,8 @@ const app::GameInfo app::kGame = {
                 {"season_games", nullptr, &tools::g_season_games},  // the schedule's length, used if schedule.big can't be counted
                 {"pitcher_recovery", nullptr, &tools::g_pitcher_recovery},  // % of the game's daily stamina recovery
                 {"injury_length", nullptr, &tools::g_injury_length},  // % of the game's injury lengths
+                {"playing_time_hitters", nullptr, &tools::g_playing_time_hitters},  // % of the plate appearances a role asks
+                {"playing_time_pitchers", nullptr, &tools::g_playing_time_pitchers},  // % of the starts and games a role asks
                 {"memory_mb", nullptr, &tools::g_memory_mb},  // the Xbox's RAM: 64 or 128 MB
                 {"player_full_detail", &tools::g_player_full_detail, nullptr},  // every player's most detailed model
                 {"daylight_parks", &tools::g_daylight_parks, nullptr},  // day lighting and sky at the dusk-lit parks
@@ -63,7 +65,7 @@ const app::GameInfo app::kGame = {
         music::Load();                     // songs of your own in the music slots (music/music.txt), ahead of all
         gc::Init();
     },
-    .loaded = nullptr,                    // image in memory, before its entry point runs
+    .loaded = dynastydata::PlayingTime,   // image in memory, before its entry point runs: the playing time players expect
     .window = gc::Window,                  // the game window is up: the button art for the controllers connected
     .message = tools::Message,             // F10: the Tools menu
     .ui = tools::Ui,                       // the Tools menu, when open
