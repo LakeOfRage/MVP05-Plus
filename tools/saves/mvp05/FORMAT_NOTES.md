@@ -192,6 +192,22 @@ from +0x12B90 elsewhere. The long table at +0x884 is 12-byte records read as (fl
 owner mode sets +0x12B7C and +0x12B80 to the float 2,000,000.0 (0x46A6AA, from 0x5B1D84): the bank balance and,
 beside it, most likely the starting one; income is added to +0x12B7C as a float (0x450755).
 
+Owner mode's tuning (MVP05-Plus, 2026-12-17): datafile.big's datafile.txt record 0x399E921E "fintweak" (its
+field names in record 0x6DB1A80F), loaded by 0x1EC9F0 into a static object at 0x65C828 (fields from +4, in this
+order). Fan happiness bands 0-20, 21-30, 31-44, 45-55, 56-65, 66-75, 76-85, 86-94, 95-100: 0.20, 0.50, 0.90, 1.00,
+1.10, 1.15, 1.20, 1.23, 1.26 (attendance multipliers, by the names); "game impact" 1-2, 3-4, 5, 6-8, 9-10, 11: 0.85,
+0.92, 1.00, 1.30, 1.50, 1.85; draw power 9, 20, 28, 35, 45: 0.90, 0.95, 1.00, 1.20, 1.30; concession items (the share
+of fans buying each): hot dogs 0.28, pizza 0.13, pop 0.50, pretzels 0.10, popcorn 0.25, peanuts 0.30, ice cream
+0.10, chicken strips 0.20, hamburgers 0.35, Cracker Jacks 0.20, nachos 0.25, fries 0.14, signature item 0.35; store
+items: lettered jersey 0.002, plain jersey 0.005, retro jersey 0.002, jacket 0.002, sweatshirt 0.01, T-shirt 0.04,
+cap 0.04, bobblehead 0.02, bat 0.015, pennant 0.02, card 0.03, ball 0.02, retro cap 0.015, batting helmet 0.01;
+happiness modifiers: performance 0.40, stadium 0.20, home team draw power 0.40; stadium score: concessions 0.20,
+attractions 0.15, store venues 0.15, upgrades 0.50; sponsorship tiers 1-6: 0.70, 0.70, 0.40, 0.40, 0.30, 0.30;
+increase 0.50, decrease 0.90. No code reads 0x65C828's fields by address (only its constructor and destructor use
+it), so where they're used isn't found yet. The owner object's +0x12B84 is the season's length in days (0x4508A0:
+the last game day less the first, plus 1), and 0x450930 spreads +4's 13 x 16 table of yearly amounts over those
+days, into +0x444 and out of the bank balance each day (daily expenses).
+
 ### 3.9 Memory card images (MVP05-Plus)
 - **PCSX2 (.ps2, `tools/saves/ps2card.py`):** 512-byte pages, each followed by 16 error-correcting bytes in a full
   8 MB image (8,650,752 bytes): 3 per 128 bytes of the page (a column parity, starting 0x77, and two line parities,
