@@ -5331,8 +5331,12 @@ def save_editor_tool(frm, root, tk, ttk):
     cpers = ttk.Button(cstat, text="Personality...", state="disabled")
     cpers.pack(side="left", padx=(12, 0))
     chappy = tk.BooleanVar()
-    chappy_box = ttk.Checkbutton(cgrid, variable=chappy, text="He's happy with this deal (pay, years and role)")
-    chappy_box.grid(row=2, column=0, columnspan=4, sticky="w", padx=4, pady=(4, 0))
+    chrow = ttk.Frame(cgrid)
+    chrow.grid(row=2, column=0, columnspan=4, sticky="w", padx=4, pady=(4, 0))
+    chappy_box = ttk.Checkbutton(chrow, variable=chappy, text="Force contract happiness")
+    chappy_box.pack(side="left")
+    chnow = ttk.Label(chrow, text="", foreground="#555")  # (where he stands now: the deal as he signed it)
+    chnow.pack(side="left", padx=(8, 0))
     cplay = ttk.Label(cf, text="", foreground="#555", wraplength=540, justify="left")
     cplay.grid(row=7, column=0, columnspan=2, sticky="w", pady=(4, 0))
     cinfo = ttk.Label(cf, text="", foreground="#555")
@@ -5435,8 +5439,14 @@ def save_editor_tool(frm, root, tk, ttk):
         money_update()
         try:
             df_ = e.deal_feelings(k)
-            chappy.set((df_["pay"], df_["years"], df_["role"]) == (2, 2, 2))
-            st["chappy"] = chappy.get()
+            chappy.set(False)
+            st["chappy"] = False
+            gripe = [w_ for w_, ok_ in (("pay", df_["pay"] == 2), ("years", df_["years"] == 2),
+                                        ("role", df_["role"] >= 2)) if not ok_]
+            chnow.configure(text=f"now {df_['points']} of 25" + (
+                f" (unhappy with his {', '.join(gripe)})" if gripe else " (got what he asked)"))
+            # (forcing sets 23: pay and years as asked, the role he'd take; one already there or past it is left be)
+            chappy_box.configure(state="normal" if df_["points"] < 23 else "disabled")
             stt = e.status(k)
             crole_box.configure(values=list(E.STATUS_PIT if stt["pitcher"] else E.STATUS_HIT))
             clevel.set(stt["level"]), crole.set(stt["role"])
@@ -5445,6 +5455,8 @@ def save_editor_tool(frm, root, tk, ttk):
             cpers.configure(state="normal")
         except Exception:
             clevel.set(""), crole.set("")
+            chnow.configure(text="")
+            chappy_box.configure(state="disabled")
             st["cstatus"] = None
             cplay.configure(text="")
         csave.configure(state="normal")
