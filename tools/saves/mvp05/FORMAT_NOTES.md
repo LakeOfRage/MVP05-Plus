@@ -528,8 +528,17 @@ all): four parts, individual, team, role and contract, each scored out of 25 (24
   (for the CPU) or to what it gets (for the other side). It takes the trade when what it gets less what it gives is
   over -0.03, but with more than one player on a side only if the best it gives (before the trading block's 0.05) is
   no more than 0.1 over the best it gets. `news05.trade_value`, `cpu_takes_trade`; the Save Editor's Trade tab.
-  Trade Finder (`editor05.find_trades`) searches the trades that pass, three a side at most and even by hitters
-  and pitchers (the editor's trades swap roster spots, a farm player's too).
+  Trade Finder (`editor05.find_trades`) searches the trades that pass, three a side at most, the same number
+  each way (the editor's trades swap roster spots, a farm player's too).
+- A roster block's pitching staff (after its key list: o + 300 + 4n) is five role lists in the order SP, LR, MR,
+  SU, CP, each (room bytes: 5, 3, 4, 2, 1; u32 count; u32 (the SP's next starter, else 0); count slot bytes): its
+  length goes with the counts, and every pitcher on a roster has a role in the saves read (11 on a big-league
+  club: 5, 2, 2, 1, 1). A trade of a hitter for a pitcher (MVP05-Plus `repair_block`) rebuilds them: roles keep
+  only pitchers, the starters and the closer refilled first (from the club's other pitchers, then the bullpen), the
+  rest in MR, LR, SU while there's room; each of the four lineups' gaps from the bench (the best fit for the
+  position), its pitcher's slot (byte 0) to a starter. The bytes after a role list that changes length move, the
+  stream's end marker (its u32 is its own offset + 4) moved with them and the 0x55/0xBB filler (0x55 at even
+  offsets) keeping the length. In a trade between two clubs the moves cancel out by the end of the rosters.
   The dynasty options by their storage at [db+4]: 0x1DC CPU Initiated Trades, 0x1E0 Fair Trades, 0x1E4 Budgets,
   0x1EC Financial Advisor, 0x1F0 Rained Out Games, 0x1F4 Energy Level Effect, 0x1F8 Team Chemistry Effect (the
   options menu's order at 0x4F30C0: 0x1E0, 0x1E4 and 0x1F8 seen in their uses, the rest by that order).

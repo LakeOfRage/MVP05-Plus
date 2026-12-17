@@ -714,6 +714,163 @@ class Editor:
         marks = [m.start() for m in re.finditer(re.escape(N.MARKER), x)]
         return marks[2] + 4 + 16 + 28 * sum(N.SCHED_CAPS)
 
+    # ---- a club's staff and lineups put right after a trade that changes its hitters and pitchers ---------------
+    ROLE_CAPS = (5, 3, 4, 2, 1)  # (each role's room, ROLES' order: the save's role lists)
+
+    def _splice(self, pos, old_len, new):
+        """the payload with old_len bytes at pos replaced by new: what follows moves (the stream's end marker says
+        where it now ends) and the 0x55/0xBB filler keeps the length"""
+        import re
+        x = self.x
+        size = len(x)
+        y = bytearray(x[:pos]) + bytes(new) + x[pos + old_len:]
+        delta = len(new) - old_len
+        marks = [m.start() for m in re.finditer(re.escape(MARKER), y)]
+        end = next((q for q in reversed(marks) if q + 8 <= len(y) and
+                    struct.unpack_from("<I", y, q + 4)[0] == q - delta + 4), None)
+        if end is None:
+            raise EditError("this save's stream end isn't where it should be")
+        struct.pack_into("<I", y, end + 4, end + 4)
+        stop = end + 8
+        if len(y) > size and any(b not in (0x55, 0xBB) for b in y[size:]):
+            raise EditError("the save has no room left for that")
+        y = y[:stop] + bytes(0x55 if k % 2 == 0 else 0xBB for k in range(stop, size))
+        x[:] = y[:size]
+        for c_ in ("_tg_", "_rows_", "_prows_"):
+            self.__dict__.pop(c_, None)
+
+    def _fit(self, k, pos):
+        """how well hitter k plays lineup position pos (LINE_POS index 1-9): 3 his position, 2 his second, 1 his
+        second's group (OF, IF, UTIL) or the DH, 0 not at all"""
+        p, s2 = self.positions(k)
+        if pos == 9:
+            return 1
+        if p == pos:
+            return 3
+        if s2 == pos:
+            return 2
+        if (s2 == 11 and pos in (6, 7, 8)) or (s2 == 12 and pos in (2, 3, 4, 5)) or s2 == 13:
+            return 1
+        return 0
+
+    def repair_block(self, blk, name="the club"):
+        """after its 25 changed: its pitching staff's roles hold only pitchers (any short role filled from the
+        pitchers it has, starters and the closer first, the rest of its pitchers in the bullpen) and its four
+        lineups only hitters (a gap filled from the bench, the best fit for the position). The role lists change
+        length as they need to (the save's later bytes move)."""
+        o, at = self._lineup_at(blk)
+        x = self.x
+        keys = list(struct.unpack_from("<25I", x, o + 192))
+        real = lambda s: s < 25 and keys[s] not in (0, 0xFFFFFFFF)
+        is_p = lambda s: real(s) and self.positions(keys[s])[0] in PITCHER
+        is_h = lambda s: real(s) and not is_p(s)
+        old = {r: list(x[p + cap + 8:p + cap + 8 + c]) for r, (p, cap, c) in at.items()}
+        roles = {r: [sl for sl in v if is_p(sl)] for r, v in old.items()}
+        if roles == old and all(is_h(s) for i in range(4) for s in
+                                [x[o + 48 * i + j] for j in range(1, 10) if x[o + 48 * i + j] != 255]):
+            return False
+        val = lambda sl: self._trade_facts(keys[sl])[0]
+        used = {sl for v in roles.values() for sl in v}
+        free = sorted((sl for sl in range(25) if is_p(sl) and sl not in used), key=val, reverse=True)
+
+        def take(role, sources):
+            want = len(old[role])
+            while len(roles[role]) < want:
+                pool = [sl for sl in free]
+                if role == "SP":  # (a starter first)
+                    pool.sort(key=lambda sl: (self.positions(keys[sl])[0] != 0, -val(sl)))
+                if pool:
+                    sl = pool[0]
+                    free.remove(sl)
+                else:
+                    src = next((r for r in sources if roles[r]), None)
+                    if src is None:
+                        raise EditError(f"{name} would be short of pitchers for its staff")
+                    sl = roles[src].pop()
+                roles[role].append(sl)
+        take("SP", ("LR", "MR", "SU"))
+        take("CP", ("SU", "MR", "LR"))
+        take("SU", ("MR", "LR"))
+        for sl in list(free):  # (the rest into the bullpen, where there's room)
+            r = next((r for r in ("MR", "LR", "SU") if len(roles[r]) < self.ROLE_CAPS[ROLES.index(r)]), None)
+            if r is None:
+                raise EditError(f"{name} would have more pitchers than its staff has room for (15)")
+            roles[r].append(sl)
+            free.remove(sl)
+        hitters = [sl for sl in range(25) if is_h(sl)]
+        for i in range(4):
+            b = o + 48 * i
+            slots = list(x[b:b + 10])
+            for pos in range(1, 10):
+                if slots[pos] == 255 or is_h(slots[pos]):
+                    continue
+                bench = [sl for sl in hitters if sl not in slots[1:10]]
+                if not bench:
+                    raise EditError(f"{name} would be short of hitters for its lineups")
+                slots[pos] = max(bench, key=lambda sl: (self._fit(keys[sl], pos), val(sl)))
+            if not is_p(slots[0]):
+                slots[0] = roles["SP"][0]
+            x[b:b + 10] = bytes(slots)
+        # the role lists, rebuilt: (room bytes, count, the u32 after it, the active list) a role
+        p0 = at["SP"][0]
+        q = at["CP"][0] + at["CP"][1] + 8 + at["CP"][2]
+        area = bytearray()
+        for r, cap in zip(ROLES, self.ROLE_CAPS):
+            p, cap_, c = at[r]
+            sl = roles[r]
+            nxt = struct.unpack_from("<I", x, p + cap + 4)[0]
+            if r == "SP" and sl:
+                nxt = min(nxt, len(sl) - 1)
+            area += bytes((sl + [0] * cap)[:cap]) + struct.pack("<II", len(sl), nxt) + bytes(sl)
+        if bytes(area) != bytes(x[p0:q]):
+            self._splice(p0, q - p0, area)
+        return True
+
+    def _pairs(self, keys_a, keys_b, where, posf=None):
+        """who takes whose roster spot in a trade: big-leaguers paired first, hitters with hitters and pitchers with
+        pitchers (starter with starter where they can), then the rest, a hitter for a pitcher"""
+        posf = posf or (lambda k: self.positions(k)[0])
+        pit = lambda k: posf(k) in PITCHER
+        order = lambda k: (where[k] >= 30, posf(k))
+        ha, pa = sorted((k for k in keys_a if not pit(k)), key=order), sorted((k for k in keys_a if pit(k)), key=order)
+        hb, pb = sorted((k for k in keys_b if not pit(k)), key=order), sorted((k for k in keys_b if pit(k)), key=order)
+        n_h, n_p = min(len(ha), len(hb)), min(len(pa), len(pb))
+        return (list(zip(ha[:n_h], hb[:n_h])) + list(zip(pa[:n_p], pb[:n_p])) +
+                list(zip(ha[n_h:] + pa[n_p:], hb[n_h:] + pb[n_p:])))
+
+    def _block_counts(self, blks):
+        """{block: (pitchers, hitters)} on those rosters"""
+        out = {}
+        for blk in blks:
+            ks = [k for k in self.roster(blk) if k not in (0, 0xFFFFFFFF)]
+            np_ = sum(1 for k in ks if self.positions(k)[0] in PITCHER)
+            out[blk] = (np_, len(ks) - np_)
+        return out
+
+    def _mix_problem(self, pairs, where, counts, posf=None):
+        """why a trade that moves pitchers for hitters can't be (or None): each roster it touches keeps a staff
+        and lineups, at least 6 pitchers (five starters and a closer), at most 15 (the roles' room), and 9
+        hitters"""
+        posf = posf or (lambda k: self.positions(k)[0])
+        pit = lambda k: posf(k) in PITCHER
+        change = {}
+        for ka, kb in pairs:
+            for blk, out_, in_ in ((where[ka], ka, kb), (where[kb], kb, ka)):
+                change[blk] = change.get(blk, 0) + pit(in_) - pit(out_)
+        for blk, dp in change.items():
+            if not dp:
+                continue
+            np_, nh = counts[blk]
+            np_, nh = np_ + dp, nh - dp
+            who = "a farm team" if blk >= 30 else "a big-league club"
+            if np_ < 6:
+                return f"that leaves {who} with {np_} pitchers: it needs 6 (five starters and a closer)"
+            if np_ > 15:
+                return f"that leaves {who} with {np_} pitchers: its staff has room for 15"
+            if nh < 9:
+                return f"that leaves {who} with {nh} hitters: it needs 9"
+        return None
+
     def org_blocks(self, club, db=None):
         """{player key: block} for big-league club 0-29 and, with db (news05.Database), its farm teams"""
         out = {k: club for k in self.roster(club) if k and k != 0xFFFFFFFF}
@@ -742,15 +899,20 @@ class Editor:
         pit = lambda k: self.positions(k)[0] in PITCHER
         ha, pa = [k for k in keys_a if not pit(k)], [k for k in keys_a if pit(k)]
         hb, pb = [k for k in keys_b if not pit(k)], [k for k in keys_b if pit(k)]
-        if len(ha) != len(hb) or len(pa) != len(pb):
-            raise EditError("both sides have to send the same number of hitters and the same number of pitchers "
-                            "(each keeps 25, and a player takes the other's roster spot)")
-        # (big-leaguers paired first, then pitchers starter with starter where they can)
-        order = lambda k: (where[k] >= 30, self.positions(k)[0])
-        ha, hb, pa, pb = (sorted(v, key=order) for v in (ha, hb, pa, pb))
+        mixed = len(ha) != len(hb)
+        if len(keys_a) != len(keys_b):
+            raise EditError("both sides have to send the same number of players (each takes the other's roster "
+                            "spot)")
+        if mixed and self.rosters:
+            raise EditError("in a roster save hitters go for hitters and pitchers for pitchers")
+        pairs = self._pairs(keys_a, keys_b, where)
+        if mixed:
+            err = self._mix_problem(pairs, where, self._block_counts({where[k] for k in keys_a + keys_b}))
+            if err:
+                raise EditError(err)
         blocks = self._blocks()
         x = self.x
-        for ka, kb in zip(ha + pa, hb + pb):
+        for ka, kb in pairs:
             for blk, out_, in_ in ((where[ka], ka, kb), (where[kb], kb, ka)):
                 o = blocks[blk]
                 slot = list(struct.unpack_from("<25I", x, o + 192)).index(out_)
@@ -760,6 +922,9 @@ class Editor:
                     if struct.unpack_from("<I", x, o + 300 + 4 * i)[0] == out_:
                         struct.pack_into("<I", x, o + 300 + 4 * i, in_)
             self.save["placed"][ka], self.save["placed"][kb] = where[kb], where[ka]
+        if mixed:  # (each club's staff and lineups put right for its new hitters and pitchers)
+            for blk in sorted({where[k] for k in keys_a + keys_b}):
+                self.repair_block(blk)
         if self.rosters:  # (no season: no trading blocks, no trade log)
             self.save["rosters"] = {i: self.roster(i) for i in range(30)}
             self.changed.append("trade: " + ", ".join(self.name(k) for k in keys_a) + " for " +
@@ -1342,11 +1507,11 @@ class Editor:
 
     def find_trades(self, you, them, give=(), want=(), db=None, pool="any", limit=8):
         """Trades club them (the CPU) would take (cpu_view) that start from the players you'd give (give, from club
-        you's organization) and the ones you want (want, from them's), filled in with others: a hitter for a hitter
-        and a pitcher for a pitcher, three a side at most. pool: "any", "mlb" (only big-leaguers added) or
-        "prospects" (only farm players added). The best for you first: the most on-field value (the
-        players' 0-1 values) gained, then the fewest players: [dict(give, want, gain, loss (their trade worths), net
-        (the values you gain))]"""
+        you's organization) and the ones you want (want, from them's), filled in with others, three a side at most
+        and the same number each way (in a roster save hitters for hitters and pitchers for pitchers). pool: "any",
+        "mlb" (only big-leaguers added) or "prospects" (only farm players added). The best for you first: the most
+        on-field value (the players' 0-1 values) gained, then the fewest players: [dict(give, want, gain, loss
+        (their trade worths), net (the values you gain))]"""
         import itertools
         give, want = list(give), list(want)
         if not give and not want:
@@ -1367,8 +1532,9 @@ class Editor:
         q = {k: self._trade_facts(k)[0] for k in cB}  # (his 0-1 value: what he's worth on the field)
         need = lambda ks, t: sum(1 for k in ks if pit(k) == t)
         hmin, pmin = max(need(give, False), need(want, False)), max(need(give, True), need(want, True))
-        if hmin + pmin > 3:
-            raise EditError("that's more than three players a side once hitters match hitters and pitchers pitchers")
+        if len(give) > 3 or len(want) > 3 or (self.rosters and hmin + pmin > 3):
+            raise EditError("that's more than three players a side" + (
+                " once hitters match hitters and pitchers pitchers" if self.rosters else ""))
 
         def fills(side, base, h, p, key):
             """the ways to fill a side to h hitters and p pitchers, the most promising first (at most 150)"""
@@ -1380,6 +1546,34 @@ class Editor:
             out.sort(key=lambda ks: sum(key(k) for k in ks))
             return out[:150]
         found = {}
+        if not self.rosters:  # (any mix of hitters and pitchers, as the game's own trades: each roster kept whole)
+            where = {**oa, **ob}
+            counts = self._block_counts(set(where.values()))
+            pos_ = {k: self.positions(k)[0] for k in where}
+            posf = pos_.__getitem__
+            pit = lambda k: pos_[k] in PITCHER
+            every = {side: cand[side][False] + cand[side][True] for side in cand}
+
+            def fills_any(side, base, n, key):
+                ks = sorted(every[side], key=key)[:36]
+                out = [tuple(base) + x for x in itertools.combinations(ks, n - len(base))]
+                out.sort(key=lambda t: sum(key(k) for k in t))
+                return out[:150]
+            for n in range(max(len(give), len(want), 1), 4):
+                gs = [(G, sum(cB[k] for k in G), max(cB[k] for k in G), sum(q[k] for k in G))
+                      for G in fills_any("give", give, n, lambda k: q[k] - cB[k])]
+                ws = [(W, sum(cB[k] - (0.05 if k in block else 0) for k in W), max(cB[k] for k in W),
+                       sum(q[k] for k in W)) for W in fills_any("want", want, n, lambda k: cB[k] - q[k])]
+                for G, gain, best_in, qg in gs:
+                    for W, loss, best_out, qw in ws:
+                        if gain - loss <= -0.03 or (n > 1 and best_out > best_in + 0.1):
+                            continue
+                        if sum(map(pit, G)) != sum(map(pit, W)) and \
+                                self._mix_problem(self._pairs(list(G), list(W), where, posf), where, counts, posf):
+                            continue
+                        found[(frozenset(G), frozenset(W))] = dict(give=list(G), want=list(W), gain=gain,
+                                                                   loss=loss, net=qw - qg)
+            hmin = 4  # (the even search below is for roster saves)
         for h in range(hmin, 4):
             for p in range(pmin, 4 - h):
                 if h + p == 0:

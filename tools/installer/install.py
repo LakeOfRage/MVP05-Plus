@@ -4802,7 +4802,7 @@ def save_editor_tool(frm, root, tk, ttk):
     ttk.Label(frm, text="Dynasty/Roster Save Editor", font=("Segoe UI", 10, "bold")).grid(
         row=0, column=0, columnspan=3, sticky="w")
     ttk.Label(frm, foreground="#666", wraplength=560, justify="left", text=(
-        "Changes to a saved dynasty or roster save, with the game closed: its players, rosters, budget and the team "
+        "Changes to a saved dynasty, owner mode or roster save, with the game closed: its players, rosters, budget and the team "
         "you control. The save is backed up before each change (Saves > Backups brings it back).")).grid(
         row=1, column=0, columnspan=3, sticky="w", pady=(0, 10))
     ttk.Label(frm, text="Save").grid(row=2, column=0, sticky="w")
@@ -5518,8 +5518,10 @@ def save_editor_tool(frm, root, tk, ttk):
         lst.pack(anchor="w", pady=(4, 0))
         xsides.append(dict(club=club, box=cbox, lst=lst, keys=[]))
     ttk.Label(xf, foreground="#666", wraplength=560, justify="left", text=(
-        "Pick up to three players a side. Hitters go for hitters and pitchers for pitchers, and each takes the other's "
-        "spot in the lineup or rotation: check your lineups in the game.")).grid(
+        "Pick the same number of players a side, up to three. Each takes the roster spot of one going the other "
+        "way. When hitters go for pitchers, each club's pitching staff and lineups are filled in from its own "
+        "players: check them in the Lineups tab or the game. (In a roster save, hitters go for hitters and "
+        "pitchers for pitchers.)")).grid(
         row=1, column=0, columnspan=2, sticky="w", pady=(6, 0))
     xjudge = ttk.Label(xf, text="", foreground="#555", wraplength=560, justify="left")
     xjudge.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
@@ -5630,8 +5632,8 @@ def save_editor_tool(frm, root, tk, ttk):
             "other club would take in the game (its own check, with Fair Trades on), three a side at most. The "
             "number by each name is his overall as the game rates him for contracts and trades, out of 100; * is a "
             "prospect (on a farm team).\n"
-            "\u2022  Hitters go for hitters and pitchers for pitchers here (the game allows either): each player "
-            "takes the other's spot in the lineup or pitching staff.\n"
+            "\u2022  Hitters can go for pitchers: each club's pitching staff and lineups are filled in from its "
+            "own players. Check them in the Lineups tab or the game.\n"
             "\u2022  In a deal of two or more players a side, the CPU won't give up its best player for one who "
             "isn't nearly as good, so a star for prospects rarely works.\n"
             "\u2022  The CPU values youth and a low salary highly, so it often gives up older, expensive stars "
