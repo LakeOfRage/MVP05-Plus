@@ -608,7 +608,7 @@ def gui(root):
     mods_tab(tabs, root, tk, ttk)
     music_tab(tabs, root, tk, ttk)
     settings_tab(tabs, root, tk, ttk)
-    fit_to_tab(tabs)
+    fit_to_tab(tabs, min_tab="Settings")
 
     # --- what's installed, with Launch: shown when the game is ready to play
     ready = ttk.Frame(tab)
@@ -2195,10 +2195,22 @@ def desktop_resolution():
         return None
 
 
-def fit_to_tab(nb):
+def fit_to_tab(nb, min_tab=None):
     """a ttk.Notebook as tall as the tab that's open (Tk makes it as tall as its tallest): the other tabs give up
-    their height while they're closed and keep the widest tab's width, so the window doesn't jump sideways"""
-    st = {"w": 0}
+    their height while they're closed and keep the widest tab's width, so the window doesn't jump sideways. On a
+    switch the window holds its size while the new tab fills in, then takes its new size in one step. min_tab: the
+    tab (by its text) whose height is the window's least"""
+    st = {"w": 0, "pin": None}
+    top = nb.winfo_toplevel()
+
+    def release():
+        st["pin"] = None
+        try:
+            at = "+" + top.geometry().split("+", 1)[1]  # (where it is, as wm geometry has it: no drift)
+            top.geometry("")  # (back to its natural size, the open tabs', in one step, where it was)
+            top.geometry(at)
+        except Exception:
+            pass
 
     def fit(_=None):
         try:
@@ -2208,7 +2220,21 @@ def fit_to_tab(nb):
             return
         if not st["w"]:
             nb.update_idletasks()
+            heights = {t: nb.nametowidget(t).winfo_reqheight() for t in tabs_}
             st["w"] = max((nb.nametowidget(t).winfo_reqwidth() for t in tabs_), default=1)
+            if min_tab:
+                t_min = next((t for t in tabs_ if nb.tab(t, "text") == min_tab), None)
+                if t_min:
+                    extra = nb.winfo_reqheight() - max(heights.values()) + top.winfo_reqheight() - \
+                        nb.winfo_reqheight()
+                    top.minsize(0, heights[t_min] + extra)
+        elif top.winfo_ismapped():
+            # (hold the window as it is while the tab changes and fills in)
+            if st["pin"] is None:
+                top.geometry(f"{top.winfo_width()}x{top.winfo_height()}")
+            else:
+                top.after_cancel(st["pin"])
+            st["pin"] = top.after(80, release)
         for t in tabs_:
             f = nb.nametowidget(t)
             open_ = t == sel
