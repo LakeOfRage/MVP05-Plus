@@ -5554,6 +5554,275 @@ def save_editor_tool(frm, root, tk, ttk):
     cpers.configure(command=personality_window)
     csave.configure(command=csave_go)
 
+    # ---- player lists and the player card ---------------------------------------------------------------------
+    # (the Trade and Transactions lists: Pos, Player, OVR, Age, Pay (and Level), sorted by overall as the game's own
+    # lists are, any column by clicking its heading; double-click or right-click a player for his card)
+    PT_COLS = (("pos", "Pos", 42), ("name", "Player", 176), ("ovr", "OVR", 46), ("age", "Age", 42),
+               ("pay", "Pay", 64), ("lvl", "Level", 64))
+
+    def pfacts(e, k):
+        """(overall 0-100, age, pay or None) for the lists"""
+        try:
+            v, _, age, _, _ = e._trade_facts(k)
+        except Exception:
+            v, age = 0, None
+        c = None
+        try:
+            c = e.contract(k)
+        except Exception:
+            pass
+        return round(100 * v), age, (c[0] if c else None)
+
+    def ptable(parent, height=14, multi=False, level=False, on_select=None):
+        cols = [c for c in PT_COLS if level or c[0] != "lvl"]
+        tv = ttk.Treeview(parent, columns=[c[0] for c in cols], show="headings", height=height,
+                          selectmode="extended" if multi else "browse")
+        pt = dict(tree=tv, rows={}, order=[], sort=("ovr", True), multi=multi)
+        for c_, t_, w_ in cols:
+            tv.heading(c_, text=t_, command=lambda c_=c_: psort(pt, c_))
+            tv.column(c_, width=w_, stretch=False, anchor="w" if c_ in ("name", "lvl") else "center")
+        if multi:  # (a click picks or unpicks, as the old lists did)
+            def click(ev):
+                if tv.identify_region(ev.x, ev.y) not in ("cell", "tree"):
+                    return None
+                iid = tv.identify_row(ev.y)
+                if iid:
+                    (tv.selection_remove if iid in tv.selection() else tv.selection_add)(iid)
+                    tv.focus(iid)
+                return "break"
+            tv.bind("<Button-1>", click)
+        if on_select:
+            tv.bind("<<TreeviewSelect>>", lambda _: on_select(), add="+")
+        tv.bind("<Double-1>", lambda ev: tv.identify_row(ev.y) and player_card(int(tv.identify_row(ev.y))))
+
+        def menu(ev):
+            iid = tv.identify_row(ev.y)
+            if not iid:
+                return
+            m = tk.Menu(tv, tearoff=0)
+            m.add_command(label="Player card...", command=lambda: player_card(int(iid)))
+            try:
+                m.tk_popup(ev.x_root, ev.y_root)
+            finally:
+                m.grab_release()
+        tv.bind("<Button-3>", menu)
+        return pt
+
+    def pset(pt, e, keys, levels=None, keep=()):
+        """the list's players: keys, with levels {key: level}; keep: keys to show as picked"""
+        pt["rows"] = {}
+        for k in keys:
+            ovr, age, pay = pfacts(e, k)
+            pt["rows"][k] = dict(pos=E.PRIMARY.get(e.positions(k)[0], ""), name=e.name(k), ovr=ovr, age=age,
+                                 pay=pay, lvl=(levels or {}).get(k, ""))
+        prender(pt, keep)
+
+    def psort(pt, col):
+        c, desc = pt["sort"]
+        pt["sort"] = (col, not desc if c == col else col in ("ovr", "pay"))
+        prender(pt, pt["tree"].selection())
+
+    def prender(pt, keep=()):
+        tv = pt["tree"]
+        col, desc = pt["sort"]
+        keep = {str(k) for k in keep}
+        tv.delete(*tv.get_children())
+        none_last = (lambda v: (v is None, v)) if not desc else (lambda v: (v is not None, v))
+        order = sorted(pt["rows"], key=lambda k: none_last(pt["rows"][k][col] if col != "name" else
+                                                           pt["rows"][k]["name"].split()[-1]), reverse=desc)
+        pt["order"] = order
+        for k in order:
+            r = pt["rows"][k]
+            vals = [r["pos"], r["name"], r["ovr"], "" if r["age"] is None else r["age"],
+                    "" if r["pay"] is None else f"${r['pay'] / 1e6:.1f}M"]
+            if "lvl" in tv["columns"]:
+                vals.append(r["lvl"])
+            tv.insert("", "end", iid=str(k), values=vals)
+        for c_, t_, _ in PT_COLS:
+            if c_ in tv["columns"]:
+                tv.heading(c_, text=t_ + ((" \u25be" if desc else " \u25b4") if c_ == col else ""))
+        sel = [i for i in keep if tv.exists(i)]
+        if sel:
+            tv.selection_set(sel)
+
+    def ppicked(pt):
+        return [int(i) for i in pt["tree"].selection()]
+
+    def player_card(k):
+        """everything about one player, as the game's Player Info shows it: his picture, info, contract, ratings and
+        stats year by year"""
+        try:
+            e, db_ = editor(), database()
+        except Exception as ex:
+            return say(f"Can't read that save: {ex}", "#a33")
+        import news05 as N_
+        w = tk.Toplevel(frm.winfo_toplevel())
+        w.title(e.name(k))
+        w.transient(frm.winfo_toplevel())
+        w.resizable(False, False)
+        f = ttk.Frame(w, padding=14)
+        f.pack(fill="both", expand=True)
+        top_ = ttk.Frame(f)
+        top_.grid(row=0, column=0, sticky="we")
+        pic = ttk.Label(top_)
+        pic.grid(row=0, column=0, rowspan=4, sticky="nw", padx=(0, 14))
+        try:
+            n = N_.photo_of(db_, k) if db_ else None
+            if n is not None:
+                import potd, base64
+                from PIL import Image
+                im = potd.picture(root, {"photo": "%04d.xsh" % n})
+                buf = io.BytesIO()
+                im.resize((96, 96), Image.LANCZOS).save(buf, format="PNG")
+                pic.picture = tk.PhotoImage(data=base64.b64encode(buf.getvalue()))
+                pic.configure(image=pic.picture)
+        except Exception:
+            pass
+        info = e.info(k)
+        p1, p2 = e.positions(k)
+        ovr, age, _ = pfacts(e, k)
+        blk = e.save.get("placed", {}).get(k)
+        where = "Free agent"
+        try:
+            if blk is not None and db_:
+                teams = e.team_keys()
+                where = (db_.club(db_.franchises[blk]) if blk < 30 else
+                         f"{db_.levels.get(teams[blk], '')} {db_.club(teams[blk])}".strip())
+        except Exception:
+            pass
+        stars = min(int((e.save.get("stars") or {}).get(k, 0)) + 1, 5)
+        ttk.Label(top_, text=f"{e.name(k)}   #{info['number']}", font=("Segoe UI", 12, "bold")).grid(
+            row=0, column=1, sticky="w")
+        sec = E.SECONDARY.get(p2, "")
+        ttk.Label(top_, text=f"{E.PRIMARY.get(p1, '')}" + (f" / {sec}" if sec and sec != "None" else "")
+                  + f"   \u00b7   {where}").grid(row=1, column=1, sticky="w")
+        ht = info["height"]
+        ttk.Label(top_, foreground="#555", text=(
+            f"Bats {E.BATS[info['bats']]}, throws {E.THROWS[info['throws']]}   \u00b7   {ht // 12}'{ht % 12}\", "
+            f"{info['weight']} lb   \u00b7   age {age}" + (f" (born {info['born']:%b %d, %Y})" if info["born"] else "")
+        )).grid(row=2, column=1, sticky="w")
+        ttk.Label(top_, text=f"Overall {ovr}   \u00b7   " + "\u2605" * stars + "\u2606" * (5 - stars)).grid(
+            row=3, column=1, sticky="w")
+        nb = ttk.Notebook(f)
+        nb.grid(row=1, column=0, sticky="we", pady=(12, 0))
+
+        def page(title):
+            p = ttk.Frame(nb, padding=10)
+            nb.add(p, text=title)
+            return p
+
+        def grid_rows(p, rows, cols=2):
+            for i, (a, b) in enumerate(rows):
+                r_, c_ = i // cols, (i % cols) * 2
+                ttk.Label(p, text=a, foreground="#555").grid(row=r_, column=c_, sticky="w", padx=(0, 10), pady=1)
+                ttk.Label(p, text=str(b)).grid(row=r_, column=c_ + 1, sticky="w", padx=(0, 28), pady=1)
+        # Contract
+        p = page("Contract")
+        rows = []
+        try:
+            c = e.contract(k)
+            rows.append(("Pay", f"${c[0] / 1e6:.1f}M a year" if c else "No contract"))
+            rows.append(("Years left", c[1] if c else "\u2014"))
+        except Exception:
+            pass
+        try:
+            s_ = e.status(k)
+            rows.append(("Status", f"{s_['level']} {s_['role']}"))
+        except Exception:
+            pass
+        try:
+            rows.append(("Personality", N_.PERSONALITIES[e.personality(k)]))
+        except Exception:
+            pass
+        try:
+            a_ = e.asking(k)
+            if a_:
+                lo, hi = (f"${v / 1e6:.1f}M" for v in a_["least"])
+                rows.append(("Would ask for", f"${a_['ask'] / 1e6:.1f}M (least {lo if lo == hi else lo + '-' + hi})"))
+        except Exception:
+            pass
+        try:
+            r = e.playing_time(k, *N_.playing_time_marks(root))
+            if r and not r["early"]:
+                rows.append(("Happiness", f"{r['happy']}/100"))
+                rows.append(("Playing time", f"{r['earned']} ({r['feel']})"))
+        except Exception:
+            pass
+        try:
+            inj = e.injury(k)
+            if inj:
+                rows.append(("Injured", f"{inj[1]} days" if isinstance(inj, tuple) else inj))
+        except Exception:
+            pass
+        grid_rows(p, rows)
+        # Ratings
+        p = page("Ratings")
+        pit = p1 in E.PITCHER
+        if pit:
+            try:
+                pr = e.pitches(k)
+                rows = [("Stamina", pr["stamina"]), ("Fastball control", pr["fastball"]["control"]),
+                        ("Fastball velocity", f"{pr['fastball']['velocity']} mph")]
+                grid_rows(p, rows, cols=3)
+                hdr = ttk.Frame(p)
+                hdr.grid(row=2, column=0, columnspan=6, sticky="w", pady=(10, 0))
+                for c_, t_ in enumerate(("Pitch", "Movement", "Control", "Velocity")):
+                    ttk.Label(hdr, text=t_, foreground="#555", width=18 if c_ == 0 else 10).grid(row=0, column=c_,
+                                                                                               sticky="w")
+                for i, q in enumerate(x for x in pr["pitches"] if x):
+                    for c_, v in enumerate((q["name"].capitalize(), N_._rating_15(q["movement"]), q["control"],
+                                            f"{q['velocity']} mph")):
+                        ttk.Label(hdr, text=str(v), width=18 if c_ == 0 else 10).grid(row=i + 1, column=c_,
+                                                                                     sticky="w")
+            except Exception:
+                pass
+        else:
+            try:
+                r = e.ratings(k)
+                names = (("Contact vs LHP", "contact_l"), ("Contact vs RHP", "contact_r"), ("Power vs LHP", "power_l"),
+                         ("Power vs RHP", "power_r"), ("Speed", "speed"), ("Fielding", "fielding"),
+                         ("Range", "range"), ("Throwing strength", "arm"), ("Throwing accuracy", "accuracy"),
+                         ("Durability", "durability"), ("Stealing aggressiveness", "stealing"),
+                         ("Baserunning", "baserunning"))
+                grid_rows(p, [(a, r[b]) for a, b in names], cols=2)
+            except Exception:
+                pass
+        # Stats: year by year (the player history's last 16 seasons) and his career
+        p = page("Stats")
+        hist = (e.save.get("history") or {}).get(k) or []
+        hist = [h for h in hist if h["batter"] != pit]
+        club = lambda t: (db_.club(db_.franchises[t]) if db_ and t < len(db_.franchises) else "")
+        if pit:
+            heads = ("Year", "Team", "G", "W", "L", "SV", "IP", "ERA", "SO", "BB")
+
+            def line(s):
+                ip = s.get("outs", 0)
+                era = f"{9 * s.get('er', 0) * 3 / ip:.2f}" if ip else "-"
+                return (s.get("g", 0), s.get("w", 0), s.get("l", 0), s.get("sv", 0), f"{ip // 3}.{ip % 3}", era,
+                        s.get("so", 0), s.get("bb", 0))
+        else:
+            heads = ("Year", "Team", "G", "AB", "H", "HR", "RBI", "R", "SB", "AVG")
+
+            def line(s):
+                ab = s.get("ab", 0)
+                avg = f"{s.get('h', 0) / ab:.3f}".lstrip("0") if ab else "-"
+                return (s.get("g", 0), ab, s.get("h", 0), s.get("hr", 0), s.get("rbi", 0), s.get("r", 0),
+                        s.get("sb", 0), avg)
+        tv = ttk.Treeview(p, columns=heads, show="headings", height=min(max(len(hist) + 1, 4), 14))
+        for h_ in heads:
+            tv.heading(h_, text=h_)
+            tv.column(h_, width=96 if h_ == "Team" else 50, stretch=False, anchor="w" if h_ == "Team" else "center")
+        for h in hist:
+            tv.insert("", "end", values=(h["year"], club(h["team"]), *line(h["stats"])))
+        car = (e.save.get("careers") or {}).get("pit" if pit else "bat", {}).get(k)
+        if car:
+            tv.insert("", "end", values=("Career", "", *line(car)))
+        tv.grid(row=0, column=0, sticky="w")
+        if not hist and not car:
+            ttk.Label(p, text="No big-league stats yet.", foreground="#555").grid(row=1, column=0, sticky="w")
+        ttk.Button(f, text="Close", command=w.destroy).grid(row=2, column=0, sticky="e", pady=(10, 0))
+        w.bind("<Escape>", lambda _: w.destroy())
+
     # ---- trade ---------------------------------------------------------------------------------------------------
     # (two organizations, up to three players a side from any level, each taking the other's roster spot; into the
     # game's trade log, so the game and League News have it as a trade)
@@ -5572,17 +5841,18 @@ def save_editor_tool(frm, root, tk, ttk):
         lvl = tk.StringVar()
         lbox = ttk.Combobox(top_, textvariable=lvl, state="readonly", width=16)
         lbox.pack(side="left", padx=(6, 0))
-        lst = tk.Listbox(side, height=14, width=34, selectmode="multiple", exportselection=False)
+        pt = ptable(side, height=16, multi=True, on_select=lambda c=c: (xpick(c), xjudge_update()))
+        lst = pt["tree"]
         lst.pack(anchor="w", pady=(4, 0))
-        picked_l = ttk.Label(side, text="", foreground="#555", wraplength=260, justify="left")
+        picked_l = ttk.Label(side, text="", foreground="#555", wraplength=380, justify="left")
         picked_l.pack(anchor="w", pady=(2, 0))
         # (picks kept across levels: a big-leaguer and a prospect can go in one trade)
-        xsides.append(dict(club=club, box=cbox, lvl=lvl, lbox=lbox, lst=lst, keys=[], blocks=[], picked=[],
+        xsides.append(dict(club=club, box=cbox, lvl=lvl, lbox=lbox, lst=lst, pt=pt, keys=[], blocks=[], picked=[],
                            picked_l=picked_l))
     ttk.Label(xf, foreground="#666", wraplength=560, justify="left", text=(
-        "Up to three players a side, the same number each way, from any level. Each takes the roster spot of one "
-        "going the other way, so a prospect and a big-leaguer swap levels. Staffs and lineups refill when hitters "
-        "go for pitchers.")).grid(
+        "Up to three players a side, the same number each way, from MLB or a farm team. Each takes the roster spot "
+        "of one going the other way, so a prospect and an MLB player swap levels. Staffs and lineups refill when "
+        "hitters go for pitchers. Click a column to sort; double-click a player for his card.")).grid(
         row=1, column=0, columnspan=2, sticky="w", pady=(6, 0))
     xjudge = ttk.Label(xf, text="", foreground="#555", wraplength=560, justify="left")
     xjudge.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
@@ -5606,7 +5876,7 @@ def save_editor_tool(frm, root, tk, ttk):
         sd["picked"] = []
         if sd["club"].get() in names:
             c_ = names.index(sd["club"].get())
-            sd["blocks"], labels = [c_], ["Big leagues"]
+            sd["blocks"], labels = [c_], ["MLB"]
             try:
                 e, db_ = editor(), database()
                 if not e.rosters:
@@ -5633,10 +5903,10 @@ def save_editor_tool(frm, root, tk, ttk):
 
     def xfill(i):
         sd = xsides[i]
-        sd["lst"].delete(0, "end")
         sd["keys"] = []
         labels = list(sd["lbox"].cget("values") or ())
         if not sd["blocks"] or sd["lvl"].get() not in labels:
+            sd["lst"].delete(*sd["lst"].get_children())
             return xpicked(i)
         blk = sd["blocks"][labels.index(sd["lvl"].get())]
         try:
@@ -5644,20 +5914,19 @@ def save_editor_tool(frm, root, tk, ttk):
             keys = [k for k in e.roster(blk) if k and k != 0xFFFFFFFF]
         except Exception as ex:
             return say(f"Can't read that save: {ex}", "#a33")
-        pos = lambda k: E.PRIMARY.get(e.positions(k)[0], "")
-        keys.sort(key=lambda k: (e.positions(k)[0] in E.PITCHER, e.positions(k)[0], e.name(k)))
         sd["keys"] = keys
-        for j, k in enumerate(keys):
-            sd["lst"].insert("end", f"{pos(k):3s}  {e.name(k)}")
-            if k in sd["picked"]:
-                sd["lst"].selection_set(j)
+        sd["filling"] = True
+        pset(sd["pt"], e, keys, keep=[k for k in sd["picked"] if k in keys])
+        sd["filling"] = False
         xpicked(i)
 
     def xpick(i):
         """the list's picks into the side's picks (others, from other levels, kept)"""
         sd = xsides[i]
+        if sd.get("filling"):
+            return
         here = set(sd["keys"])
-        now = [sd["keys"][j] for j in sd["lst"].curselection()]
+        now = ppicked(sd["pt"])
         sd["picked"] = [k for k in sd["picked"] if k not in here] + now
         xpicked(i)
 
@@ -5700,7 +5969,6 @@ def save_editor_tool(frm, root, tk, ttk):
     for i, sd in enumerate(xsides):
         sd["box"].bind("<<ComboboxSelected>>", lambda _, i=i: (xlevels(i), xjudge_update()))
         sd["lbox"].bind("<<ComboboxSelected>>", lambda _, i=i: xfill(i))
-        sd["lst"].bind("<<ListboxSelect>>", lambda _, i=i: (xpick(i), xjudge_update()))
 
     def xtrade():
         names = xclubs()
@@ -5756,7 +6024,8 @@ def save_editor_tool(frm, root, tk, ttk):
             "Pick players to give, to get, or both. Trade Finder fills in trades the other club would accept (the "
             "game's own check, with Fair Trades on), up to three a side.")).pack(anchor="w")
         ttk.Label(head_, wraplength=640, justify="left", foreground="#555", text=(
-            "\u2022  Numbers are overalls out of 100; * marks a prospect.\n"
+            "\u2022  OVR is the overall the game rates players by for contracts and trades. Double-click a player "
+            "for his card.\n"
             "\u2022  Hitters can go for pitchers; staffs and lineups refill.\n"
             "\u2022  With two or more a side, the CPU won't give up its best player for less.\n"
             "\u2022  The CPU prizes youth and low salaries, so it often gives up older, pricey stars.")).pack(
@@ -5770,26 +6039,17 @@ def save_editor_tool(frm, root, tk, ttk):
             club = tk.StringVar(value=start if start in names else names[c])
             box = ttk.Combobox(col, textvariable=club, values=names, state="readonly", width=24)
             box.pack(anchor="w", pady=(2, 4))
-            lst = tk.Listbox(col, height=12, width=38, selectmode="multiple", exportselection=False)
-            lst.pack(anchor="w")
-            sides.append(dict(club=club, box=box, lst=lst, keys=[]))
+            pt = ptable(col, height=14, multi=True, level=True)
+            pt["tree"].pack(anchor="w")
+            sides.append(dict(club=club, box=box, pt=pt, keys=[]))
         teams = e.team_keys()
-
-        def label(k, blk):
-            pos = E.PRIMARY.get(e.positions(k)[0], "")
-            lv = db_.levels.get(teams[blk], "") if blk >= 30 else ""
-            return (f"{pos:3s} {round(100 * e._trade_facts(k)[0]):3d}  {e.name(k)}" + (" *" if blk >= 30 else "")
-                    + (f" ({lv})" if lv else ""))
 
         def fill(i):
             sd = sides[i]
-            sd["lst"].delete(0, "end")
             org = e.org_blocks(names.index(sd["club"].get()), db_)
-            keys = sorted(org, key=lambda k: (org[k] >= 30, e.positions(k)[0] in E.PITCHER,
-                                              -e._trade_facts(k)[0]))
-            sd["keys"] = [(k, org[k]) for k in keys]
-            for k in keys:
-                sd["lst"].insert("end", label(k, org[k]))
+            sd["keys"] = [(k, org[k]) for k in org]
+            pset(sd["pt"], e, list(org), levels={k: ("MLB" if b < 30 else db_.levels.get(teams[b], "Farm"))
+                                                 for k, b in org.items()})
         for i, sd in enumerate(sides):
             sd["box"].bind("<<ComboboxSelected>>", lambda _, i=i: fill(i))
             fill(i)
@@ -5797,7 +6057,7 @@ def save_editor_tool(frm, root, tk, ttk):
         opts.grid(row=2, column=0, columnspan=2, sticky="we", pady=(12, 0))
         pool, order = tk.StringVar(value="any"), tk.StringVar(value="best")
         for r_, (lab, var, choices) in enumerate((
-                ("Fill in with", pool, (("any", "Anyone"), ("mlb", "Big-leaguers only"),
+                ("Fill in with", pool, (("any", "Anyone"), ("mlb", "MLB players only"),
                                         ("prospects", "Prospects only"))),
                 ("Show first", order, (("best", "Best for you"), ("fewest", "Fewest players"))))):
             ttk.Label(opts, text=lab, width=12).grid(row=r_, column=0, sticky="w", pady=2)
@@ -5815,8 +6075,8 @@ def save_editor_tool(frm, root, tk, ttk):
             found.delete(0, "end")
             res.clear()
             you, them = (names.index(sd["club"].get()) for sd in sides)
-            give = [sides[0]["keys"][j][0] for j in sides[0]["lst"].curselection()]
-            want = [sides[1]["keys"][j][0] for j in sides[1]["lst"].curselection()]
+            give = ppicked(sides[0]["pt"])
+            want = ppicked(sides[1]["pt"])
             if you == them:
                 return info.configure(text="Pick two different clubs.", foreground="#a33")
             try:
@@ -6236,6 +6496,7 @@ def save_editor_tool(frm, root, tk, ttk):
     def lmenu(m, i):
         if lst_["order"][i][1] == "P":
             return
+        m.add_command(label="Player card...", command=lambda: player_card(lst_["order"][i][0]))
         pm = tk.Menu(m, tearoff=0)
         pos_items(pm, i)
         m.add_cascade(label="Position", menu=pm)
@@ -6285,6 +6546,7 @@ def save_editor_tool(frm, root, tk, ttk):
     stree.bind("<<TreeviewSelect>>", snext_state, add="+")
 
     def bmenu(m, b):
+        m.add_command(label="Player card...", command=lambda: player_card(lst_["bench"][b]))
         hm = tk.Menu(m, tearoff=0)
         for i, (k, pos) in enumerate(lst_["order"]):
             if pos != "P":
@@ -6293,6 +6555,7 @@ def save_editor_tool(frm, root, tk, ttk):
 
     def smenu(m, i):
         role, k = lst_["staff"][i]
+        m.add_command(label="Player card...", command=lambda: player_card(k))
         if role.startswith("SP") and k != lst_["next"]:
             m.add_command(label="Set as next starter", command=set_next)
         sm = tk.Menu(m, tearoff=0)
@@ -6366,7 +6629,8 @@ def save_editor_tool(frm, root, tk, ttk):
     ttk.Label(fline, text="(blank: all)", foreground="#666").pack(side="left", padx=6)
     fcols = ttk.Frame(ff)
     fcols.grid(row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
-    flist = tk.Listbox(fcols, height=12, width=30, exportselection=False)
+    fpt = ptable(fcols, height=16, level=True, on_select=lambda: frel_fill())
+    flist = fpt["tree"]
     flist.grid(row=0, column=0, sticky="nw")
     fright = ttk.Frame(fcols)
     fright.grid(row=0, column=1, sticky="nw", padx=(16, 0))
@@ -6377,7 +6641,9 @@ def save_editor_tool(frm, root, tk, ttk):
     fclub_box.grid(row=0, column=1, sticky="w", padx=(8, 0))
     flets = ttk.Label(fright, text="Lets go")
     flets.grid(row=1, column=0, sticky="nw", pady=(6, 0))
-    frel = tk.Listbox(fright, height=8, width=26, exportselection=False)
+    rpt = ptable(fright, height=10,
+                 on_select=lambda: fgo.configure(state="normal" if rpt["tree"].selection() else "disabled"))
+    frel = rpt["tree"]
     frel.grid(row=1, column=1, sticky="w", padx=(8, 0), pady=(6, 0))
     fpay_row = ttk.Frame(fright)
     fpay_row.grid(row=2, column=1, sticky="w", padx=(8, 0), pady=(6, 0))
@@ -6390,6 +6656,8 @@ def save_editor_tool(frm, root, tk, ttk):
     ttk.Label(fpay_row, text="years").pack(side="left", padx=4)
     fbar = ttk.Frame(ff)
     fbar.grid(row=3, column=0, columnspan=2, sticky="we", pady=(8, 0))
+    ttk.Label(fbar, foreground="#666", text="Click a column to sort; double-click a player for his card.").pack(
+        side="left")
     fgo = ttk.Button(fbar, text="Sign", state="disabled")
     fgo.pack(side="right")
     fst = dict(fas=[], rel=[])
@@ -6398,8 +6666,8 @@ def save_editor_tool(frm, root, tk, ttk):
         return E.PRIMARY.get(e.positions(k)[0], "")
 
     def ffill(*_):
-        flist.delete(0, "end")
-        frel.delete(0, "end")
+        flist.delete(*flist.get_children())
+        frel.delete(*frel.get_children())
         fst["fas"], fst["rel"] = [], []
         fgo.configure(state="disabled")
         try:
@@ -6431,39 +6699,36 @@ def save_editor_tool(frm, root, tk, ttk):
             rows = [(k, db_.levels.get(teams[i], "")) for i in farm for k in e.roster(i) if k and k != 0xFFFFFFFF]
             rows = [(k, lv) for k, lv in rows if t in e.name(k).lower()]
             fst["fas"] = [k for k, _ in rows]
-            for k, lv in rows:
-                flist.insert("end", f"{fpos(e, k):3s}  {e.name(k)}" + (f"  ({lv})" if lv else ""))
+            pset(fpt, e, fst["fas"], levels=dict(rows))
             return say("" if rows else "No farm players by that name for this club.")
         fst["fas"] = [k for k in e.free_agents() if t in e.name(k).lower()][:400]
-        for k in fst["fas"]:
-            flist.insert("end", f"{fpos(e, k):3s}  {e.name(k)}")
+        pset(fpt, e, fst["fas"], levels={k: "FA" for k in fst["fas"]})
         say("" if fst["fas"] else "No free agents by that name in this save.")
 
     def frel_fill(*_):
-        frel.delete(0, "end")
+        frel.delete(*frel.get_children())
         fst["rel"] = []
         fgo.configure(state="disabled")
-        if not flist.curselection() or fclub.get() not in xclubs():
+        if not flist.selection() or fclub.get() not in xclubs():
             return
         try:
             e = editor()
-            k = fst["fas"][flist.curselection()[0]]
+            k = int(flist.selection()[0])
             pit = e.positions(k)[0] in E.PITCHER
             r = [k_ for k_ in e.roster(xclubs().index(fclub.get())) if k_ and (e.positions(k_)[0] in E.PITCHER) == pit]
         except Exception as ex:
             return say(f"Can't read that save: {ex}", "#a33")
-        fst["rel"] = sorted(r, key=lambda k_: (e.positions(k_)[0], e.name(k_)))
-        for k_ in fst["rel"]:
-            frel.insert("end", f"{fpos(e, k_):3s}  {e.name(k_)}")
+        fst["rel"] = r
+        pset(rpt, e, r)
 
     def fsign():
-        if not flist.curselection() or not frel.curselection():
+        if not flist.selection() or not frel.selection():
             return say("Pick a player, and the one he takes the place of.", "#a33")
         if fmode.get() == "up":
             try:
                 e = editor()
-                e.call_up(xclubs().index(fclub.get()), fst["fas"][flist.curselection()[0]],
-                          fst["rel"][frel.curselection()[0]], database())
+                e.call_up(xclubs().index(fclub.get()), int(flist.selection()[0]), int(frel.selection()[0]),
+                          database())
                 e.write(root, "Save Editor - call-up")
             except Exception as ex:
                 return say(f"Nothing was changed: {ex}.", "#a33")
@@ -6472,8 +6737,8 @@ def save_editor_tool(frm, root, tk, ttk):
             return say(f"{e.changed[-1]}. The old save is in Saves > Backups.", "#1a7f37")
         try:
             e = editor()
-            k = fst["fas"][flist.curselection()[0]]
-            rel = fst["rel"][frel.curselection()[0]]
+            k = int(flist.selection()[0])
+            rel = int(frel.selection()[0])
             pay = years = None
             if not e.rosters:
                 try:
@@ -6489,9 +6754,7 @@ def save_editor_tool(frm, root, tk, ttk):
         ffill()
         say(f"{e.changed[-1]}. The old save is in Saves > Backups.", "#1a7f37")
 
-    flist.bind("<<ListboxSelect>>", frel_fill)
     fclub_box.bind("<<ComboboxSelected>>", lambda _: ffill() if fmode.get() == "up" else frel_fill())
-    frel.bind("<<ListboxSelect>>", lambda _: fgo.configure(state="normal" if frel.curselection() else "disabled"))
     fent.bind("<Return>", ffill)
     fgo.configure(command=fsign)
     book.bind("<<NotebookTabChanged>>", lambda _: book.select() == str(ff) and ffill(), add="+")
