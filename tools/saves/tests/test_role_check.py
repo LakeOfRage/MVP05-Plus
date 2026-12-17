@@ -26,6 +26,7 @@ for name, code, pit, s, rot, screen, want in CASES:
         bad += 1
         print(f"x {name}: {got}, want {want} (the screen: {screen})")
 assert N.role_check(0, False, 10, dict(ab=5), False)["score"] == 13  # (under 15 games: content)
-assert N.role_check(1, False, G, dict(ab=100), False, hitters=60)["score"] == 24  # (easier marks: 2.4 a game is Everyday)
+for ab, choice, want in ((110, 2, 24), (110, 100, 8), (125, 1, 24), (125, 100, 8)):  # (the Dynasty Adjustments' choices)
+    assert N.role_check(1, False, G, dict(ab=ab), False, hitters=choice)["score"] == want, (ab, choice)
 print("all good" if not bad else f"{bad} wrong")
 sys.exit(1 if bad else 0)

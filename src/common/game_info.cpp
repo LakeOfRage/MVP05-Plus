@@ -32,7 +32,7 @@ const app::GameInfo app::kGame = {
                 {"season_games", nullptr, &tools::g_season_games},  // the schedule's length, used if schedule.big can't be counted
                 {"pitcher_recovery", nullptr, &tools::g_pitcher_recovery},  // % of the game's daily stamina recovery
                 {"injury_length", nullptr, &tools::g_injury_length},  // % of the game's injury lengths
-                {"playing_time_hitters", nullptr, &tools::g_playing_time_hitters},  // % of the plate appearances a role asks
+                {"playing_time_hitters", nullptr, &tools::g_playing_time_hitters},  // the plate appearances a role asks: 100 the game's, 1-3 the Launcher's choices
                 {"playing_time_pitchers", nullptr, &tools::g_playing_time_pitchers},  // % of the starts and games a role asks
                 {"memory_mb", nullptr, &tools::g_memory_mb},  // the Xbox's RAM: 64 or 128 MB
                 {"player_full_detail", &tools::g_player_full_detail, nullptr},  // every player's most detailed model

@@ -1440,6 +1440,8 @@ STATUS_LEVELS = ("MLB", "AAA", "AA", "A")
 STATUS_HIT = ("Indispensable", "Everyday", "Situational", "Backup")
 STATUS_PIT = ("Ace", "Starter", "Spot Starter", "Closer", "Relief")
 PA_MARKS = (4.2, 3.5, 2.65, 1.35)  # (plate appearances a team game: Indispensable, Everyday, Situational, Backup)
+# the Dynasty Adjustments' choices for hitters (playing_time_hitters; dynasty_data.cpp has the same): 100 the game's
+HITTER_MARKS = {100: PA_MARKS, 1: (4.0, 3.0, 2.0, 1.0), 2: (3.5, 2.5, 1.5, 0.5), 3: (4.4, 3.8, 3.0, 1.5)}
 # a pitcher's marks by each 20 team games (0x5AF174): starts to be an Ace in the rotation, starts to be a Starter or a
 # Spot Starter out of it, games to be Relief
 PT_MARKS = ((1, 4, 8, 12, 16, 20, 24, 28, 32), (1, 3, 7, 10, 13, 17, 20, 23, 27), (1, 1, 3, 5, 7, 9, 11, 13, 15),
@@ -1448,8 +1450,8 @@ PT_MARKS = ((1, 4, 8, 12, 16, 20, 24, 28, 32), (1, 3, 7, 10, 13, 17, 20, 23, 27)
 
 def role_check(code, pitcher, games, s, rotation=False, hitters=100, pitchers=100):
     """How the game scores a big-leaguer's role: code his status (f32), games his club's, s his season's numbers
-    (ab, bb, sf; g, outs, sv), rotation whether he's in his club's; hitters/pitchers the Dynasty Adjustments' percent
-    of the game's marks. dict(earned (0 = Indispensable/Ace ... past the last: below it), score 0-24 (13 before 15
+    (ab, bb, sf; g, outs, sv), rotation whether he's in his club's; hitters the Dynasty Adjustments' choice
+    (HITTER_MARKS), pitchers its percent of the game's marks. dict(earned (0 = Indispensable/Ace ... past the last: below it), score 0-24 (13 before 15
     games), pa (a game), starts (estimated: the save keeps no starts))"""
     names = STATUS_PIT if pitcher else STATUS_HIT
     n = len(names)
@@ -1457,7 +1459,8 @@ def role_check(code, pitcher, games, s, rotation=False, hitters=100, pitchers=10
     pa = starts = None
     if not pitcher:
         pa = (s.get("ab", 0) + s.get("bb", 0) + s.get("sf", 0)) / games if games else 5.0
-        earned = next((i for i, m in enumerate(PA_MARKS) if pa > m * hitters / 100), n + 4 if games > 20 else 0)
+        marks = HITTER_MARKS.get(hitters, PA_MARKS)
+        earned = next((i for i, m in enumerate(marks) if pa > m), n + 4 if games > 20 else 0)
     else:
         a, b_, c, d = (max(1, round(t[b] * pitchers / 100)) for t in PT_MARKS)
         g, outs = s.get("g", 0), s.get("outs", 0)

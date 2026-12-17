@@ -197,12 +197,14 @@ void Apply() {
 // / Everyday / Situational / Backup (floats at 0x5AF164, read only at 0x45FA94); a pitcher's by starts and games, in
 // four tables of 9 bytes by each 20 team games (0x5AF174: starts for an Ace in the rotation, 0x5AF17D and 0x5AF186
 // starts for a Starter and a Spot Starter out of it, 0x5AF18F games for Relief; read only at 0x45FB25-0x45FB64).
-// Each is made the setting's percent of itself, once the image is in memory and before it runs; left alone unless
-// the tables hold the game's own values.
+// playing_time_hitters picks the hitters' four (100 the game's; 1 rounded down, 2 bench friendly, 3 strict: the
+// Launcher's choices, news05.HITTER_MARKS), playing_time_pitchers makes the pitchers' its percent of themselves; once
+// the image is in memory and before it runs, and only while the tables hold the game's own values.
 void PlayingTime() {
-    const uint32_t hit = std::clamp<uint32_t>(tools::g_playing_time_hitters, 25, 200),
+    const uint32_t hit = tools::g_playing_time_hitters,
                    pit = std::clamp<uint32_t>(tools::g_playing_time_pitchers, 25, 200);
     static const float kPa[4] = {4.2f, 3.5f, 2.65f, 1.35f};
+    static const float kChoices[3][4] = {{4.0f, 3.0f, 2.0f, 1.0f}, {3.5f, 2.5f, 1.5f, 0.5f}, {4.4f, 3.8f, 3.0f, 1.5f}};
     static const uint8_t kPit[36] = {1, 4, 8, 12, 16, 20, 24, 28, 32, 1, 3, 7, 10, 13, 17, 20, 23, 27,
                                      1, 1, 3, 5, 7, 9, 11, 13, 15, 1, 7, 16, 25, 34, 43, 52, 60, 68};
     bool own = std::memcmp(kernel::HostPtr(0x5AF164), kPa, sizeof(kPa)) == 0 &&
@@ -211,9 +213,9 @@ void PlayingTime() {
         if (hit != 100 || pit != 100) LOGR("playing time: the tables aren't the game's own; left alone");
         return;
     }
-    if (hit != 100) {
+    if (hit >= 1 && hit <= 3) {
         for (int i = 0; i < 4; i++) {
-            float v = kPa[i] * float(hit) / 100.0f;
+            float v = kChoices[hit - 1][i];
             uint32_t bits;
             std::memcpy(&bits, &v, 4);
             kernel::W32(0x5AF164 + 4 * i, bits);
@@ -223,7 +225,8 @@ void PlayingTime() {
         auto* p = static_cast<uint8_t*>(kernel::HostPtr(0x5AF174));
         for (int i = 0; i < 36; i++) p[i] = uint8_t(std::clamp(int(kPit[i] * int(pit) / 100.0 + 0.5), 1, 255));
     }
-    if (hit != 100 || pit != 100) LOGR("playing time: hitters %u%%, pitchers %u%% of the game's marks", hit, pit);
+    if ((hit >= 1 && hit <= 3) || pit != 100)
+        LOGR("playing time: hitters' choice %u, pitchers %u%% of the game's marks", hit, pit);
 }
 
 }  // namespace dynastydata

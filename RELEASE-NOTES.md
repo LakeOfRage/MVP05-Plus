@@ -29,7 +29,7 @@ The Dynasty Save Editor now opens roster saves too, and is renamed to match. Wit
 - **More history kept:** League News now remembers each club's pitching roles, lineups and trading block, and each player's trips to the injured list, suspensions and prospect and star changes, plus the standings on each day it's run. It builds up from your first run.
 
 ## Launcher
-- **Playing time** (*Dynasty Adjustments*): set how much hitters and pitchers have to play to be happy with their role. By default, an Everyday hitter wants more than 3.5 plate appearances a game and a reliever more than 16 games by his club's 40th.
+- **Playing time** (*Dynasty Adjustments*): choose the plate appearances a game hitters need for each role (Indispensable / Everyday / Situational / Backup). The game's own are 4.2 / 3.5 / 2.65 / 1.35; *Rounded down* makes them 4.0 / 3.0 / 2.0 / 1.0, and there's a bench friendly and a strict set too. Pitchers get the same: the starts an Ace needs and the games a reliever needs, from the game's 8 starts and 17 games by the 40th game.
 - **Settings save automatically:** *Display*, *Graphics*, *Audio* and *Dynasty Adjustments* now save as soon as you change something, so there's no Save button to forget.
 - **Low res pixels:** *Sharp pixels* is now called *Low res pixels*. It was being turned on for a sharper picture, when it does the opposite: it draws the game at the console's own low resolution (720 in Xbox 720p mode, otherwise 480). The Display settings now say when it's on and the render scale isn't being used.
 

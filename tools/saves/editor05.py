@@ -1247,9 +1247,9 @@ class Editor:
 
     def playing_time(self, k, hitters=100, pitchers=100):
         """how the game scores his role (N.role_check): the role his playing time earns against the one he expects.
-        hitters/pitchers: the Dynasty Adjustments' percent of the game's marks. dict(games, expected, earned (names),
-        use (his numbers, in words), score 0-24, feel, rough (a pitcher's starts are estimated), early (under 15
-        games)); None outside a big-league club or a season"""
+        hitters/pitchers: the Dynasty Adjustments' choices (N.role_check). dict(games, expected, earned ("an Everyday
+        player's"), use (his numbers, in words), score 0-24, feel, rough (a pitcher's starts are estimated), early
+        (under 15 games)); None outside a big-league club or a season"""
         club = self.save["placed"].get(k)
         rec = (self.save.get("records") or {}).get(club)
         if self.rosters or club is None or rec is None:
@@ -1264,20 +1264,24 @@ class Editor:
                 s.update(r["stats"])
         rot = st["pitcher"] and k in self.lineups(club)["roles"]["SP"]
         c = N.role_check(st["code"], st["pitcher"], games, s, rot, hitters, pitchers)
-        if not st["pitcher"]:
-            pa = s["ab"] + s["bb"] + s["sf"]
-            use = f"{c['pa']:.1f} plate appearances a game ({pa} in {games} games)"
-        else:
-            g, sv = s["g"], s["sv"]
-            use = (f"about {c['starts']} start{'s' if c['starts'] != 1 else ''}, {g} game{'s' if g != 1 else ''}"
-                   + (f", {sv} save{'s' if sv != 1 else ''}" if sv else "") + f" in {games} team games"
-                   + (", in the rotation" if rot else ""))
         e_ = c["earned"]
+        if not st["pitcher"]:
+            use = f"{c['pa']:.1f} plate appearances a game"
+        elif e_ <= 2:
+            use = f"about {c['starts']} start{'s' if c['starts'] != 1 else ''} in {games} games"
+        elif e_ == 3:
+            use = f"{s['sv']} save{'s' if s['sv'] != 1 else ''} in {games} games"
+        else:
+            use = f"pitched in {s['g']} of {games} games"
         score = c["score"]
         feel = "happy" if score >= 18 else "content" if score == 13 else "unhappy" if score == 8 else "very unhappy"
+        # whose playing time it is: "an Everyday player's", "an Ace's", "less than a Backup's"
+        whose = dict(Indispensable="an Indispensable player's", Everyday="an Everyday player's",
+                     Situational="a Situational player's", Backup="a Backup's", Ace="an Ace's", Starter="a Starter's",
+                     **{"Spot Starter": "a Spot Starter's"}, Closer="a Closer's", Relief="a Relief pitcher's")
         return dict(games=games, expected=f"{st['level']} {st['role']}",
-                    earned=names[e_] if e_ < len(names) else f"below {names[-1]}", use=use, score=score, feel=feel,
-                    rough=st["pitcher"], early=games < 15)
+                    earned=whose[names[e_]] if e_ < len(names) else "less than " + whose[names[-1]], use=use,
+                    score=score, feel=feel, rough=st["pitcher"], early=games < 15)
 
     def heal(self, k):
         self.set_injury_days(k, 0)

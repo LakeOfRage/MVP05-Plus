@@ -2246,24 +2246,20 @@ TWEAKS = {
           "Much longer (200%): a 20-day injury lasts 40 days": 200,
           "Longest (300%): a 20-day injury lasts 60 days": 300}),
         ("playing_time_hitters", "Hitters' playing time",
-         "How much a hitter has to play to be happy with his role. By default, a hitter whose status is Everyday wants "
-         "more than 3.5 plate appearances a team game; Indispensable 4.2, Situational 2.65, Backup 1.35 (the Save "
-         "Editor's Contract tab shows a player's).",
-         {"Much easier (60%): Everyday wants 2.1 a game": 60,
-          "Easier (75%): Everyday wants 2.6 a game": 75,
-          "A little easier (90%): Everyday wants 3.2 a game": 90,
-          "MVP 05 Default (100%): Everyday wants 3.5 a game": 100,
-          "A little harder (110%): Everyday wants 3.9 a game": 110,
-          "Harder (120%): Everyday wants 4.2 a game": 120}),
+         "The plate appearances a team game a hitter needs to count as Indispensable / Everyday / Situational / "
+         "Backup. He's happy with his role at his status's or better (Everyday or better always is). The Save "
+         "Editor's Contract tab shows each player's.",
+         {"MVP 05 Default: 4.2 / 3.5 / 2.65 / 1.35": 100,
+          "Rounded down: 4.0 / 3.0 / 2.0 / 1.0": 1,
+          "Bench friendly: 3.5 / 2.5 / 1.5 / 0.5": 2,
+          "Strict: 4.4 / 3.8 / 3.0 / 1.5": 3}),
         ("playing_time_pitchers", "Pitchers' playing time",
-         "How much a pitcher has to pitch to be happy with his role: starts for a starter, games for a reliever. "
-         "By default, a reliever wants more than 16 games by his club's 40th, and a starter in the rotation a "
-         "start every five games to count as an Ace.",
-         {"Much easier (50%): a reliever wants more than 8 games by the 40th": 50,
-          "Easier (75%): a reliever wants more than 12 games by the 40th": 75,
-          "MVP 05 Default (100%): a reliever wants more than 16 games by the 40th": 100,
-          "Harder (125%): a reliever wants more than 20 games by the 40th": 125,
-          "Much harder (150%): a reliever wants more than 24 games by the 40th": 150}),
+         "What a pitcher needs by his club's 40th game (about as much again for every 40 after): starts for a starter "
+         "in the rotation to count as an Ace, games for a reliever to count as Relief.",
+         {"Much easier: Ace 4 starts, reliever 9 games": 50,
+          "Easier: Ace 6 starts, reliever 13 games": 75,
+          "MVP 05 Default: Ace 8 starts, reliever 17 games": 100,
+          "Harder: Ace 10 starts, reliever 21 games": 125}),
         ("dev_speed", "Player development",
          "The chance a player's ratings go up in the off-season, by his age and star level. By default, a "
          "25-year-old 3-star has a 60% chance, and 3-stars and better always go up until 23.",
@@ -5185,7 +5181,7 @@ def save_editor_tool(frm, root, tk, ttk):
         return out
 
     def playing_time_line(e, k):
-        """ "Playing time: Everyday (3.8 plate appearances a game) for a status of MLB Indispensable: happy." """
+        """ "Playing time: an Everyday player's (3.8 plate appearances a game). He's happy with his role." """
         try:
             import settings as ST_
             cfg = ST_.read(root)
@@ -5193,12 +5189,10 @@ def save_editor_tool(frm, root, tk, ttk):
         except Exception:
             r = None
         if not r:
-            return "His playing time is checked for big-leaguers in a dynasty."
+            return "Playing time: checked for big-leaguers in a dynasty."
         if r["early"]:
-            return f"Too early to judge his playing time ({r['games']} games): he's content with his role for now."
-        return (f"Used as: {r['earned']} ({r['use']}). Status {r['expected']}, so he's {r['feel']} with his role "
-                f"({r['score']} of 24)."
-                + (" Starts are estimated: the save doesn't keep them." if r["rough"] else ""))
+            return f"Playing time: too early to judge ({r['games']} games). He's content with his role."
+        return f"Playing time: {r['earned']} ({r['use']}). He's {r['feel']} with his role."
 
     def money_update(*_):
         if st.get("ck") is None or "ce" not in st:
