@@ -551,9 +551,15 @@ all): four parts, individual, team, role and contract, each scored out of 25 (24
   Save Editor, League News and every player's ratings, and went to a GameCube owner mode and back.
   Roster saves end the same way (one stream end marker, its u32 its own offset + 4, then about 1,100 bytes of
   the filler), so the same trades work there.
-  The dynasty options by their storage at [db+4]: 0x1DC CPU Initiated Trades, 0x1E0 Fair Trades, 0x1E4 Budgets,
-  0x1EC Financial Advisor, 0x1F0 Rained Out Games, 0x1F4 Energy Level Effect, 0x1F8 Team Chemistry Effect (the
-  options menu's order at 0x4F30C0: 0x1E0, 0x1E4 and 0x1F8 seen in their uses, the rest by that order).
+  The dynasty options by their storage at [db+4], u32 each, 1 on and 0 off: 0x1D8 Trade Deadline, 0x1DC CPU
+  Initiated Trades, 0x1E0 Fair Trades, 0x1E4 Budgets (the one trades check, 0x495492), 0x1E8 Budgets again (owner
+  mode's: owner saves have 0x1E4 0 and this 1), 0x1EC Financial Advisor, 0x1F0 Rained Out Games, 0x1F4 Energy
+  Level Effect, 0x1F8 Team Chemistry Effect. From the settings menu (0x4F2F00): each item holds its setting number
+  (+8) and its feeng.loc label (+0xC: 15502 Trade Deadline, 4080 CPU Initiated Trades, 4050 Fair Trades, 15503
+  Budgets, ...), and 0x4C79E0 maps setting 21-26 to 0x1D8-0x1EC, 30-32 to 0x1F0-0x1F8. In the save: the object's
+  serializer (0x19E990, vtable 0x5AE724) writes it at the payload's start, 13 ints in, so these are payload
+  0xF8-0x118, then the two bytes 0x200/0x201 (your last game's grade and whether you won) at 0x120 and the mode's
+  name ("Dynasty Mode", "Owner Mode") at 0x122. Every dynasty save checked has them all on. `Editor.options`.
 - EA's debug menu (strings at 0x5BB2CC on) also fakes the owner mode's owner rating, payroll, fan happiness and the
   attendance of each part of the park (luxury boxes, outfield, field, upper and lower deck); those formulas aren't
   worked out yet.

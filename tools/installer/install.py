@@ -6021,7 +6021,11 @@ def save_editor_tool(frm, root, tk, ttk):
         except Exception:
             return xjudge.configure(text="")
         money = budget_lines(picks[0], picks[1])
-        xjudge.configure(text="If the CPU ran them (with Fair Trades on):\n" + "\n".join(lines) + (
+        head = "If the CPU ran them:\n"
+        if not (e.options() or {}).get("fair_trades", True):
+            head, lines = "", ["Fair Trades is off in this dynasty, so the CPU takes any trade that leaves both rosters "
+                               "legal."]
+        xjudge.configure(text=head + "\n".join(lines) + (
             "\n" + money if money else ""))
 
     for i, sd in enumerate(xsides):
@@ -6061,7 +6065,9 @@ def save_editor_tool(frm, root, tk, ttk):
             for r in b_ if r) + "."
         over = [r["team"] for r in b_ if r and r["over"]]
         if over:
-            out += f"\nThe {' and the '.join(over)} would go over budget: with Budgets on, the game won't allow it."
+            out += f"\nThe {' and the '.join(over)} would go over budget, so the game won't allow it (Budgets is on)."
+        elif not any(r and r["checked"] for r in b_):
+            out += " Budgets is off in this dynasty, so they don't limit trades."
         return out
 
     def budget_ok(parent, give, get):
@@ -6077,7 +6083,7 @@ def save_editor_tool(frm, root, tk, ttk):
         m = lambda v: f"${v / 1e6:.1f}M"
         return messagebox.askyesno("Over budget", "\n".join(
             f"The {r['team']} would go over budget: {m(r['after'])} payroll, {m(r['budget'])} budget." for r in over)
-            + "\n\nWith the Budgets option on, the game wouldn't allow this trade. Make it anyway?", parent=parent)
+            + "\n\nBudgets is on in this dynasty, so the game wouldn't allow this trade. Make it anyway?", parent=parent)
 
     def deadline_ok(parent):
         """past the trade deadline: ask whether to make the trade anyway"""

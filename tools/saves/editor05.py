@@ -588,6 +588,25 @@ class Editor:
             user = False
         return dict(team=BU.team_name(org), payroll=total, budget=budget, user=user)
 
+    # The dynasty settings (the options object [db+4], saved by 0x19E990 at the payload's start after 13 ints: its
+    # fields 0x1D8-0x1F8 at payload 0xF8 on, a u32 each, 1 on and 0 off); named by the Dynasty settings menu
+    # (0x4F2F00: each item's setting number, 0x4C79E0 maps it to the field, and its feeng.loc label)
+    OPTIONS_AT = 0xF8
+    OPTIONS = ("trade_deadline", "cpu_trades", "fair_trades", "budgets", "budgets_owner", "financial_advisor",
+               "rained_out", "energy_effect", "chemistry_effect")
+    OPTION_FIELDS = (0x1D8, 0x1DC, 0x1E0, 0x1E4, 0x1E8, 0x1EC, 0x1F0, 0x1F4, 0x1F8)
+
+    def options(self):
+        """the dynasty's settings, {name: True/False}: Trade Deadline, CPU Initiated Trades, Fair Trades, Budgets
+        (the one trades check; 0 in owner mode, which keeps its own, budgets_owner), Financial Advisor, Rained Out
+        Games, Energy Level Effect, Team Chemistry Effect; None for a roster save"""
+        if self.rosters:
+            return None
+        out = {}
+        for n, f in zip(self.OPTIONS, self.OPTION_FIELDS):
+            out[n] = struct.unpack_from("<I", self.x, self.OPTIONS_AT + f - 0x1D8)[0] != 0
+        return out
+
     def trade_budgets(self, db, keys_a, keys_b):
         """each organization's payroll before and after a trade (keys_a, from one organization, for keys_b, from the
         other), against its budget: [dict(team, payroll, after, budget, over, exempt)] for side a then b, or None
@@ -599,6 +618,7 @@ class Editor:
             return None
         pay = lambda ks: sum((self.save["contracts"].get(k) or (0, 0))[0] for k in ks)
         owner = getattr(self, "owner", None) is not None and bool(self.owner and self.owner[0])
+        on = (self.options() or {}).get("budgets", True)  # (the dynasty's Budgets setting: off, nothing's over)
         out = []
         for mine, theirs in ((keys_a, keys_b), (keys_b, keys_a)):
             p = self.payroll(db, mine[0])
@@ -608,7 +628,7 @@ class Editor:
             after = p["payroll"] - pay(mine) + pay(theirs)
             exempt = owner and p["user"]
             out.append(dict(team=p["team"], payroll=p["payroll"], after=after, budget=p["budget"],
-                            over=after > p["budget"] and not exempt, exempt=exempt))
+                            over=after > p["budget"] and not exempt and on, exempt=exempt, checked=on))
         return out
 
     def _table(self, t, row):
@@ -1507,6 +1527,8 @@ class Editor:
         import datetime
         games = self.save.get("games") or [] if not self.rosters else []
         if not games or all(g["played"] for g in games):
+            return None
+        if not (self.options() or {}).get("trade_deadline", True):  # (the dynasty's Trade Deadline setting off)
             return None
         d = N.day(self._today())
         dl = datetime.date(d.year, *N.DEADLINE)
