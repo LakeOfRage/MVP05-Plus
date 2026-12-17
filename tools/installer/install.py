@@ -5527,6 +5527,8 @@ def save_editor_tool(frm, root, tk, ttk):
     xbar.grid(row=2, column=0, columnspan=2, sticky="we", pady=(8, 0))
     xgo = ttk.Button(xbar, text="Make trade")
     xgo.pack(side="right")
+    xfind = ttk.Button(xbar, text="Trade Finder...")
+    xfind.pack(side="left")
 
     def xclubs():
         db_ = database()
@@ -5605,6 +5607,139 @@ def save_editor_tool(frm, root, tk, ttk):
         say(e.changed[-1][7:].replace(" for ", " traded for ", 1) + ". The old save is in Saves > Backups.", "#1a7f37")
 
     xgo.configure(command=xtrade)
+
+    def trade_finder():
+        """pick players to give and/or get; it fills in the rest with trades the other club's CPU would take (the
+        game's own check, with Fair Trades on), the best for you first"""
+        db_ = database()
+        names = xclubs()
+        if not db_ or not names:
+            return say("Trade Finder needs the game's database (its club names).", "#a33")
+        try:
+            e = editor()
+            e.team_keys()
+        except Exception as ex:
+            return say(f"Can't read that save: {ex}", "#a33")
+        w = tk.Toplevel(xf.winfo_toplevel())
+        w.title("Trade Finder")
+        w.transient(xf.winfo_toplevel())
+        f = ttk.Frame(w, padding=12)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, wraplength=640, justify="left", text=(
+            "Pick players you'd trade, players you want, or both, and Trade Finder fills in the rest with trades the "
+            "other club would take in the game (its own check, with Fair Trades on). Hitters go for hitters and "
+            "pitchers for pitchers, three a side at most. The number by each name is his overall as the game rates "
+            "him for contracts and trades, out of 100; * is a prospect (on a farm team).")).grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        sides = []
+        for c, (label, start) in enumerate((("You'd give", xsides[0]["club"].get()),
+                                             ("You want", xsides[1]["club"].get()))):
+            col = ttk.Frame(f)
+            col.grid(row=1, column=c, sticky="nw", padx=(0, 12))
+            ttk.Label(col, text=label).pack(anchor="w")
+            club = tk.StringVar(value=start if start in names else names[c])
+            box = ttk.Combobox(col, textvariable=club, values=names, state="readonly", width=24)
+            box.pack(anchor="w", pady=(2, 4))
+            lst = tk.Listbox(col, height=12, width=38, selectmode="multiple", exportselection=False)
+            lst.pack(anchor="w")
+            sides.append(dict(club=club, box=box, lst=lst, keys=[]))
+        teams = e.team_keys()
+
+        def label(k, blk):
+            pos = E.PRIMARY.get(e.positions(k)[0], "")
+            lv = db_.levels.get(teams[blk], "") if blk >= 30 else ""
+            return (f"{pos:3s} {round(100 * e._trade_facts(k)[0]):3d}  {e.name(k)}" + (" *" if blk >= 30 else "")
+                    + (f" ({lv})" if lv else ""))
+
+        def fill(i):
+            sd = sides[i]
+            sd["lst"].delete(0, "end")
+            org = e.org_blocks(names.index(sd["club"].get()), db_)
+            keys = sorted(org, key=lambda k: (org[k] >= 30, e.positions(k)[0] in E.PITCHER,
+                                              -e._trade_facts(k)[0]))
+            sd["keys"] = [(k, org[k]) for k in keys]
+            for k in keys:
+                sd["lst"].insert("end", label(k, org[k]))
+        for i, sd in enumerate(sides):
+            sd["box"].bind("<<ComboboxSelected>>", lambda _, i=i: fill(i))
+            fill(i)
+        opts = ttk.Frame(f)
+        opts.grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        pool, order = tk.StringVar(value="any"), tk.StringVar(value="best")
+        ttk.Label(opts, text="Fill in with").pack(side="left")
+        for v, t in (("any", "Anyone"), ("mlb", "Big-leaguers only"), ("prospects", "Prospects only")):
+            ttk.Radiobutton(opts, text=t, value=v, variable=pool).pack(side="left", padx=(6, 0))
+        ttk.Label(opts, text="   Show").pack(side="left")
+        for v, t in (("best", "Best for you"), ("fewest", "Fewest players")):
+            ttk.Radiobutton(opts, text=t, value=v, variable=order).pack(side="left", padx=(6, 0))
+        found = tk.Listbox(f, height=8, width=100, exportselection=False)
+        found.grid(row=3, column=0, columnspan=2, sticky="we", pady=(8, 0))
+        info = ttk.Label(f, text="", foreground="#555", wraplength=640, justify="left")
+        info.grid(row=4, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        res = []
+        short = lambda ks: ", ".join(e.name(k) for k in ks)
+
+        def find():
+            found.delete(0, "end")
+            res.clear()
+            you, them = (names.index(sd["club"].get()) for sd in sides)
+            give = [sides[0]["keys"][j][0] for j in sides[0]["lst"].curselection()]
+            want = [sides[1]["keys"][j][0] for j in sides[1]["lst"].curselection()]
+            if you == them:
+                return info.configure(text="Pick two different clubs.", foreground="#a33")
+            try:
+                r = e.find_trades(you, them, give, want, db_, pool.get(), limit=20)
+            except Exception as ex:
+                return info.configure(text=str(ex)[:1].upper() + str(ex)[1:] + ".", foreground="#a33")
+            if order.get() == "fewest":
+                r.sort(key=lambda t: (len(t["give"]), -t["net"]))
+            res.extend(r)
+            for t in r:
+                found.insert("end", f"Give {short(t['give'])}  |  Get {short(t['want'])}")
+            them_n = sides[1]["club"].get()
+            info.configure(foreground="#555", text=(
+                f"{len(r)} trade{'s' if len(r) != 1 else ''} the {them_n} would take. Pick one to see it." if r else
+                f"No trade the {them_n} would take from these. Try more players, or Anyone: the game won't give up "
+                "the best player in a deal of two or more for less than about his equal."))
+
+        def show(*_):
+            sel = found.curselection()
+            if not sel:
+                return
+            t = res[sel[0]]
+            farm = {k for sd in sides for k, blk in sd["keys"] if blk >= 30}
+            info.configure(foreground="#555", text=(
+                f"In the game's trade values the {sides[1]['club'].get()} get {t['gain']:.2f} for {t['loss']:.2f} "
+                f"(they'll take up to 0.03 less). Your overalls added up: {100 * t['net']:+.0f}."
+                + (" A prospect traded for a big-leaguer swaps spots with him: use Call Ups/Send Downs to move them."
+                   if farm & set(t["give"] + t["want"]) else "")))
+        found.bind("<<ListboxSelect>>", show)
+
+        def make():
+            sel = found.curselection()
+            if not sel:
+                return info.configure(text="Pick a trade first.", foreground="#a33")
+            t = res[sel[0]]
+            you, them = (names.index(sd["club"].get()) for sd in sides)
+            try:
+                e2 = editor()
+                e2.trade(you, t["give"], them, t["want"], db_.franchises, db=db_)
+                e2.write(root, "Save Editor - trade")
+            except Exception as ex:
+                return info.configure(text=f"Nothing was changed: {ex}.", foreground="#a33")
+            w.destroy()
+            load_saves()
+            xload()
+            say(e2.changed[-1][7:].replace(" for ", " traded for ", 1) + ". The old save is in Saves > Backups.",
+                "#1a7f37")
+        bar = ttk.Frame(f)
+        bar.grid(row=5, column=0, columnspan=2, sticky="we", pady=(10, 0))
+        ttk.Button(bar, text="Find trades", command=find).pack(side="left")
+        ttk.Button(bar, text="Close", command=w.destroy).pack(side="right")
+        ttk.Button(bar, text="Make this trade", command=make).pack(side="right", padx=(0, 6))
+        w.grab_set()
+
+    xfind.configure(command=trade_finder)
     book.bind("<<NotebookTabChanged>>", lambda _: book.select() == str(xf) and xload(), add="+")
 
     # ---- details: discipline, bunting, star power, prospect; tendencies and spray against each hand; pickoff and

@@ -704,43 +704,54 @@ class Editor:
         marks = [m.start() for m in re.finditer(re.escape(N.MARKER), x)]
         return marks[2] + 4 + 16 + 28 * sum(N.SCHED_CAPS)
 
-    def trade(self, a, keys_a, b, keys_b, franchise_keys=None):
+    def org_blocks(self, club, db=None):
+        """{player key: block} for big-league club 0-29 and, with db (news05.Database), its farm teams"""
+        out = {k: club for k in self.roster(club) if k and k != 0xFFFFFFFF}
+        if db is not None and not self.rosters:
+            for f in self.farm(club, db):
+                out.update({k: f for k in self.roster(f) if k and k != 0xFFFFFFFF})
+        return out
+
+    def trade(self, a, keys_a, b, keys_b, franchise_keys=None, db=None):
         """club a sends keys_a to club b for keys_b (clubs 0-29; franchise_keys: the 30 clubs' keys, the database's
-        franchises, for the log)"""
+        franchises, for the log). With db (news05.Database) the players can be on the clubs' farm teams too. Each
+        player takes the roster spot of one going the other way (a hitter's a hitter's, a pitcher's a pitcher's,
+        big-leaguer for big-leaguer first), so a prospect traded for a big-leaguer swaps levels with him"""
         if a == b or not (0 <= a < 30 and 0 <= b < 30):
             raise EditError("pick two different big-league clubs")
         if not keys_a or not keys_b:
             raise EditError("each club has to send at least one player")
         if len(keys_a) > 3 or len(keys_b) > 3:
             raise EditError("the game's trades are three players a side at most")
-        ra, rb = self.roster(a), self.roster(b)
-        for keys, r in ((keys_a, ra), (keys_b, rb)):
+        oa, ob = self.org_blocks(a, db), self.org_blocks(b, db)
+        for keys, r in ((keys_a, oa), (keys_b, ob)):
             if len(set(keys)) != len(keys) or any(k not in r for k in keys):
-                raise EditError("a player in the trade isn't on that club's 25")
+                raise EditError("a player in the trade isn't in that club's organization" if db is not None else
+                                "a player in the trade isn't on that club's 25")
+        where = {**oa, **ob}
         pit = lambda k: self.positions(k)[0] in PITCHER
         ha, pa = [k for k in keys_a if not pit(k)], [k for k in keys_a if pit(k)]
         hb, pb = [k for k in keys_b if not pit(k)], [k for k in keys_b if pit(k)]
         if len(ha) != len(hb) or len(pa) != len(pb):
             raise EditError("both sides have to send the same number of hitters and the same number of pitchers "
                             "(each keeps 25, and a player takes the other's roster spot)")
-        # (pitchers paired starter with starter where they can)
-        role = lambda k: self.positions(k)[0]
-        pa, pb = sorted(pa, key=role), sorted(pb, key=role)
+        # (big-leaguers paired first, then pitchers starter with starter where they can)
+        order = lambda k: (where[k] >= 30, self.positions(k)[0])
+        ha, hb, pa, pb = (sorted(v, key=order) for v in (ha, hb, pa, pb))
         blocks = self._blocks()
         x = self.x
         for ka, kb in zip(ha + pa, hb + pb):
-            for club, out_, in_ in ((a, ka, kb), (b, kb, ka)):
-                o = blocks[club]
+            for blk, out_, in_ in ((where[ka], ka, kb), (where[kb], kb, ka)):
+                o = blocks[blk]
                 slot = list(struct.unpack_from("<25I", x, o + 192)).index(out_)
                 struct.pack_into("<I", x, o + 192 + 4 * slot, in_)
                 n = struct.unpack_from("<I", x, o + 292)[0]
                 for i in range(min(n, 64)):
                     if struct.unpack_from("<I", x, o + 300 + 4 * i)[0] == out_:
                         struct.pack_into("<I", x, o + 300 + 4 * i, in_)
+            self.save["placed"][ka], self.save["placed"][kb] = where[kb], where[ka]
         if self.rosters:  # (no season: no trading blocks, no trade log)
             self.save["rosters"] = {i: self.roster(i) for i in range(30)}
-            self.save["placed"].update({k: b for k in keys_a})
-            self.save["placed"].update({k: a for k in keys_b})
             self.changed.append("trade: " + ", ".join(self.name(k) for k in keys_a) + " for " +
                                 ", ".join(self.name(k) for k in keys_b))
             return
@@ -1280,28 +1291,112 @@ class Editor:
         self.changed.append(f"{self.name(k)}: happy with his deal" if (pay, years, role) == (2, 2, 2) else
                             f"{self.name(k)}: how he feels about his deal set")
 
+    def _today(self):
+        games = self.save.get("games") or []
+        played = [g["day"] for g in games if g["played"]]
+        return max(played) if played else (min(g["day"] for g in games) - 1 if games else 0)
+
+    def tier(self, club):
+        """big-league club 0-29's payroll tier, 0 (biggest) to 5 (the team record's team_tier_payroll)"""
+        return (struct.unpack_from("<I", self.x, TEAMS_AT + 60 * club + 12)[0] >> 26) & 7
+
+    def _trade_facts(self, k):
+        """(value, pay step, age, star, injured): what a club's judgment of him in a trade goes by"""
+        cache = self.__dict__.setdefault("_tf_", {})
+        if k not in cache:
+            r = _record(self.x, self._row(k))[1]
+            f = _fields(r)
+            b = (int.from_bytes(r, "little") >> 304) & 0x7FFF
+            today = self._today()
+            a = self.asking(k)
+            cache[k] = (a["value"] if a else 0, f["f18"], (today - b) // 365 if b and today else 27, f["f16"],
+                        bool(f["f1E"]))
+        return cache[k]
+
+    def worth(self, k, tier):
+        v, pay, age, star, _ = self._trade_facts(k)
+        return N.trade_value(v, pay, age, star, tier)
+
     def cpu_view(self, club, gets, gives):
         """how big-league club 0-29, as the CPU, would judge a trade offered to it (N.cpu_takes_trade, the game's
         own with Fair Trades on): it gets the keys gets and gives the keys gives. Adds each player's worth
         {key: worth}"""
-        games = self.save.get("games") or []
-        played = [g["day"] for g in games if g["played"]]
-        today = max(played) if played else (min(g["day"] for g in games) - 1 if games else 0)
-        tier = (struct.unpack_from("<I", self.x, TEAMS_AT + 60 * club + 12)[0] >> 26) & 7
+        tier = self.tier(club)
         block = set(N._trade_blocks(bytes(self.x)).get(club, []))
-
-        def one(k):
-            r = _record(self.x, self._row(k))[1]
-            f = _fields(r)
-            b = (int.from_bytes(r, "little") >> 304) & 0x7FFF
-            age = (today - b) // 365 if b and today else 27
-            a = self.asking(k)
-            worth = N.trade_value(a["value"] if a else 0, f["f18"], age, f["f16"], tier)
-            return dict(key=k, worth=worth, on_block=k in block, injured=bool(f["f1E"]))
+        one = lambda k: dict(key=k, worth=self.worth(k, tier), on_block=k in block, injured=self._trade_facts(k)[4])
         g, v = [one(k) for k in gets], [one(k) for k in gives]
         out = N.cpu_takes_trade(g, v)
         out["worth"] = {p["key"]: p["worth"] for p in g + v}
         out["tier"] = tier
+        return out
+
+    def find_trades(self, you, them, give=(), want=(), db=None, pool="any", limit=8):
+        """Trades club them (the CPU) would take (cpu_view) that start from the players you'd give (give, from club
+        you's organization) and the ones you want (want, from them's), filled in with others: a hitter for a hitter
+        and a pitcher for a pitcher, three a side at most. pool: "any", "mlb" (only big-leaguers added) or
+        "prospects" (only farm players added). The best for you first: the most on-field value (the
+        players' 0-1 values) gained, then the fewest players: [dict(give, want, gain, loss (their trade worths), net
+        (the values you gain))]"""
+        import itertools
+        give, want = list(give), list(want)
+        if not give and not want:
+            raise EditError("pick at least one player to give or to get")
+        oa, ob = self.org_blocks(you, db), self.org_blocks(them, db)
+        if any(k not in oa for k in give) or any(k not in ob for k in want):
+            raise EditError("a player picked isn't in that club's organization")
+        tb = self.tier(them)
+        block = set(N._trade_blocks(bytes(self.x)).get(them, []))
+        pit = lambda k: self.positions(k)[0] in PITCHER
+        ok_pool = lambda blk: pool == "any" or (blk < 30) == (pool == "mlb")
+        cand = {}
+        for side, org, chosen in (("give", oa, give), ("want", ob, want)):
+            ks = [k for k, blk in org.items() if k not in chosen and ok_pool(blk) and not self._trade_facts(k)[4]]
+            cand[side] = {t: [k for k in ks if pit(k) == t] for t in (False, True)}
+        cB = {k: self.worth(k, tb) for side in cand.values() for ks in side.values() for k in ks}
+        cB.update({k: self.worth(k, tb) for k in give + want})
+        q = {k: self._trade_facts(k)[0] for k in cB}  # (his 0-1 value: what he's worth on the field)
+        need = lambda ks, t: sum(1 for k in ks if pit(k) == t)
+        hmin, pmin = max(need(give, False), need(want, False)), max(need(give, True), need(want, True))
+        if hmin + pmin > 3:
+            raise EditError("that's more than three players a side once hitters match hitters and pitchers pitchers")
+
+        def fills(side, base, h, p, key):
+            """the ways to fill a side to h hitters and p pitchers, the most promising first (at most 150)"""
+            nh, np_ = h - need(base, False), p - need(base, True)
+            hs = sorted(cand[side][False], key=key)[:30]
+            ps = sorted(cand[side][True], key=key)[:30]
+            out = [tuple(base) + x + y for x in itertools.combinations(hs, nh)
+                   for y in itertools.combinations(ps, np_)]
+            out.sort(key=lambda ks: sum(key(k) for k in ks))
+            return out[:150]
+        found = {}
+        for h in range(hmin, 4):
+            for p in range(pmin, 4 - h):
+                if h + p == 0:
+                    continue
+                # (to give: players the CPU rates above their play first, young and cheap; to get: the reverse)
+                gs = [(G, sum(cB[k] for k in G), max(cB[k] for k in G), sum(q[k] for k in G))
+                      for G in fills("give", give, h, p, lambda k: q[k] - cB[k])]
+                ws = [(W, sum(cB[k] - (0.05 if k in block else 0) for k in W), max(cB[k] for k in W),
+                       sum(q[k] for k in W)) for W in fills("want", want, h, p, lambda k: cB[k] - q[k])]
+                several = h + p > 1
+                for G, gain, best_in, qg in gs:
+                    for W, loss, best_out, qw in ws:
+                        if gain - loss <= -0.03 or (several and best_out > best_in + 0.1):
+                            continue
+                        found[(frozenset(G), frozenset(W))] = dict(give=list(G), want=list(W), gain=gain,
+                                                                   loss=loss, net=qw - qg)
+        res = sorted(found.values(), key=lambda t: (-t["net"], len(t["give"])))
+        out, seen = [], {}
+        for t in res:  # (a little variety: the same added player in at most two of the options shown)
+            added = [k for k in t["give"] + t["want"] if k not in give and k not in want]
+            if any(seen.get(k, 0) >= 2 for k in added):
+                continue
+            for k in added:
+                seen[k] = seen.get(k, 0) + 1
+            out.append(t)
+            if len(out) >= limit:
+                break
         return out
 
     def asking(self, k):

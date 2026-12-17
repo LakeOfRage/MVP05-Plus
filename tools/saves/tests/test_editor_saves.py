@@ -30,6 +30,12 @@ def run(src):
     ed.sign(fa, KC, rel, 800_000 if dyn else None, 1 if dyn else None, db.franchises)
     fm=ed.farm(KC, db); up=[x for x in ed.roster(fm[0]) if x and x!=0xFFFFFFFF and not pit(x)][0]; down=[x for x in ed.roster(KC) if not pit(x) and x not in (k,fa)][-1]
     ed.call_up(KC, up, down, db)
+    ft=None
+    if dyn:  # (a prospect for a big-leaguer, the way Trade Finder makes them; and the finder itself)
+        pr=[x for x in ed.roster(fm[0]) if x and x!=0xFFFFFFFF and not pit(x) and x!=down][0]
+        bl=[x for x in ed.roster(NY) if not pit(x)][-1]
+        ed.trade(KC,[pr],NY,[bl],db.franchises,db=db); ft=(pr,bl)
+        found=ed.find_trades(KC,NY,want=[x for x in ed.roster(NY) if pit(x)][:1],db=db)
     if dyn:
         hurt=[x for x,row in ed._rows().items() if row<3250 and x and ed.injury(x)]
         if hurt: ed.set_injury_days(hurt[0], 3)
@@ -46,6 +52,8 @@ def run(src):
     checks["asking"]=bool(a_ and pa_) and a_["ask"]>=9_000_000 and a_["least"][0]<=a_["least"][1]<=a_["ask"] and 0<pa_["value"]<=1
     cv=e2.cpu_view(KC,[a[0]],[b[0]])
     checks["cpu_view"]=(set(cv)>={"ok","gain","loss","why","worth"} and all(0<w<2 for w in cv["worth"].values()))
+    if ft:
+        checks["farm_trade"]=ft[0] in e2.roster(NY) and ft[1] in e2.roster(fm[0]) and bool(found) and all(e2.cpu_view(NY,t["give"],t["want"])["ok"] for t in found[:3])
     p_=os.path.join(d,"r.csv"); e2.export_csv(p_); checks["csv"]=len(open(p_).readlines())>3000
     if dyn:
         s=N.read_save(out); s["ledger"]={}; news=N.build(s, db); checks["news"]=bool(news["stories"])
