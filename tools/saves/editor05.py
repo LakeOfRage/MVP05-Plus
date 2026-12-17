@@ -1471,6 +1471,17 @@ class Editor:
         played = [g["day"] for g in games if g["played"]]
         return max(played) if played else (min(g["day"] for g in games) - 1 if games else 0)
 
+    def past_deadline(self):
+        """the trade deadline's date when today is past it with regular season games still to play (July 31, as
+        League News has it), else None"""
+        import datetime
+        games = self.save.get("games") or [] if not self.rosters else []
+        if not games or all(g["played"] for g in games):
+            return None
+        d = N.day(self._today())
+        dl = datetime.date(d.year, *N.DEADLINE)
+        return dl if d > dl else None
+
     def tier(self, club):
         """big-league club 0-29's payroll tier, 0 (biggest) to 5 (the team record's team_tier_payroll)"""
         return (struct.unpack_from("<I", self.x, TEAMS_AT + 60 * club + 12)[0] >> 26) & 7

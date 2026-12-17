@@ -5667,6 +5667,8 @@ def save_editor_tool(frm, root, tk, ttk):
     def xtrade():
         names = xclubs()
         picks = [list(sd["picked"]) for sd in xsides]
+        if not deadline_ok(xf):
+            return say("No trade made.")
         try:
             e = editor()
             a, b = (names.index(sd["club"].get()) for sd in xsides)
@@ -5680,6 +5682,18 @@ def save_editor_tool(frm, root, tk, ttk):
         say(e.changed[-1][7:].replace(" for ", " traded for ", 1) + ". The old save is in Saves > Backups.", "#1a7f37")
 
     xgo.configure(command=xtrade)
+
+    def deadline_ok(parent):
+        """past the trade deadline: ask whether to make the trade anyway"""
+        try:
+            dl = editor().past_deadline()
+        except Exception:
+            dl = None
+        if not dl:
+            return True
+        from tkinter import messagebox
+        return messagebox.askyesno("Past the trade deadline", (
+            f"It's past the trade deadline ({dl.strftime('%B')} {dl.day}). Make this trade anyway?"), parent=parent)
 
     def trade_finder():
         """pick players to give and/or get; it fills in the rest with trades the other club's CPU would take (the
@@ -5698,21 +5712,23 @@ def save_editor_tool(frm, root, tk, ttk):
         w.transient(xf.winfo_toplevel())
         f = ttk.Frame(w, padding=12)
         f.pack(fill="both", expand=True)
-        ttk.Label(f, wraplength=640, justify="left", text=(
-            "Pick players to give, to get, or both, and Trade Finder fills in trades the other club would accept "
-            "(the game's own check, with Fair Trades on), up to three a side. Numbers are overalls out of 100; * "
-            "marks a prospect.\n"
+        head_ = ttk.Frame(f)
+        head_.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 10))
+        ttk.Label(head_, wraplength=640, justify="left", text=(
+            "Pick players to give, to get, or both. Trade Finder fills in trades the other club would accept (the "
+            "game's own check, with Fair Trades on), up to three a side.")).pack(anchor="w")
+        ttk.Label(head_, wraplength=640, justify="left", foreground="#555", text=(
+            "\u2022  Numbers are overalls out of 100; * marks a prospect.\n"
             "\u2022  Hitters can go for pitchers; staffs and lineups refill.\n"
-            "\u2022  With two or more players a side, the CPU won't give up its best player for less, so a star "
-            "for prospects rarely works.\n"
-            "\u2022  The CPU prizes youth and low salaries, so it often gives up older, pricey stars.")).grid(
-            row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
+            "\u2022  With two or more a side, the CPU won't give up its best player for less.\n"
+            "\u2022  The CPU prizes youth and low salaries, so it often gives up older, pricey stars.")).pack(
+            anchor="w", pady=(4, 0))
         sides = []
         for c, (label, start) in enumerate((("You'd give", xsides[0]["club"].get()),
                                              ("You want", xsides[1]["club"].get()))):
             col = ttk.Frame(f)
             col.grid(row=1, column=c, sticky="nw", padx=(0, 12))
-            ttk.Label(col, text=label).pack(anchor="w")
+            ttk.Label(col, text=label, font=("Segoe UI", 9, "bold")).pack(anchor="w")
             club = tk.StringVar(value=start if start in names else names[c])
             box = ttk.Combobox(col, textvariable=club, values=names, state="readonly", width=24)
             box.pack(anchor="w", pady=(2, 4))
@@ -5739,17 +5755,19 @@ def save_editor_tool(frm, root, tk, ttk):
         for i, sd in enumerate(sides):
             sd["box"].bind("<<ComboboxSelected>>", lambda _, i=i: fill(i))
             fill(i)
-        opts = ttk.Frame(f)
-        opts.grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        opts = ttk.LabelFrame(f, text="Options", padding=(10, 6))
+        opts.grid(row=2, column=0, columnspan=2, sticky="we", pady=(12, 0))
         pool, order = tk.StringVar(value="any"), tk.StringVar(value="best")
-        ttk.Label(opts, text="Fill in with").pack(side="left")
-        for v, t in (("any", "Anyone"), ("mlb", "Big-leaguers only"), ("prospects", "Prospects only")):
-            ttk.Radiobutton(opts, text=t, value=v, variable=pool).pack(side="left", padx=(6, 0))
-        ttk.Label(opts, text="   Show").pack(side="left")
-        for v, t in (("best", "Best for you"), ("fewest", "Fewest players")):
-            ttk.Radiobutton(opts, text=t, value=v, variable=order).pack(side="left", padx=(6, 0))
+        for r_, (lab, var, choices) in enumerate((
+                ("Fill in with", pool, (("any", "Anyone"), ("mlb", "Big-leaguers only"),
+                                        ("prospects", "Prospects only"))),
+                ("Show first", order, (("best", "Best for you"), ("fewest", "Fewest players"))))):
+            ttk.Label(opts, text=lab, width=12).grid(row=r_, column=0, sticky="w", pady=2)
+            for c_, (v, t) in enumerate(choices):
+                ttk.Radiobutton(opts, text=t, value=v, variable=var).grid(row=r_, column=1 + c_, sticky="w",
+                                                                         padx=(0, 14), pady=2)
         found = tk.Listbox(f, height=8, width=100, exportselection=False)
-        found.grid(row=3, column=0, columnspan=2, sticky="we", pady=(8, 0))
+        found.grid(row=3, column=0, columnspan=2, sticky="we", pady=(12, 0))
         info = ttk.Label(f, text="", foreground="#555", wraplength=640, justify="left")
         info.grid(row=4, column=0, columnspan=2, sticky="w", pady=(6, 0))
         res = []
@@ -5771,7 +5789,7 @@ def save_editor_tool(frm, root, tk, ttk):
                 r.sort(key=lambda t: (len(t["give"]), -t["net"]))
             res.extend(r)
             for t in r:
-                found.insert("end", f"Give {short(t['give'])}  |  Get {short(t['want'])}")
+                found.insert("end", f"Give: {short(t['give'])}    \u2192    Get: {short(t['want'])}")
             them_n = sides[1]["club"].get()
             info.configure(foreground="#555", text=(
                 f"{len(r)} trade{'s' if len(r) != 1 else ''} the {them_n} would take. Pick one to see it." if r else
@@ -5796,6 +5814,8 @@ def save_editor_tool(frm, root, tk, ttk):
                 return info.configure(text="Pick a trade first.", foreground="#a33")
             t = res[sel[0]]
             you, them = (names.index(sd["club"].get()) for sd in sides)
+            if not deadline_ok(w):
+                return info.configure(text="No trade made.", foreground="#555")
             try:
                 e2 = editor()
                 e2.trade(you, t["give"], them, t["want"], db_.franchises, db=db_)
