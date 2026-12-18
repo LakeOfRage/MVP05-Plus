@@ -112,7 +112,7 @@ def gcm(tree, gid):
     fo = data_off[0]; struct.pack_into(">II", img, 0x424, fo, len(fst)); img[fo:fo+len(fst)] = fst
     for o, v in data_parts: img[o:o+len(v)] = v
     return bytes(img)
-gtree = {"data": {"frontend": {"shared.big": blob(4000), "igonly.big": blob(100), **{f"load{i}.big": blob(50+i) for i in range(8)}}, "igshapes": {"igcrsr.gsh": blob(33)}, "zz": {}}, "opening.bnr": blob(9)}
+gtree = {"data": {"frontend": {"shared.big": blob(4000), "igonly.big": blob(100), **{f"load{i}.big": blob(50+i) for i in range(8)}}, "igshapes": {"igcrsr.gsh": blob(33)}, "fonts": {"fonts.big": blob(21)}, "zz": {}}, "opening.bnr": blob(9)}
 p = os.path.join(tmp, "g.iso"); open(p, "wb").write(gcm(gtree, b"GV4E69"))
 with discs.open_gamecube(p) as d:
     gw = dict(flat(gtree)); assert set(d.files()) == set(gw), set(gw) ^ set(d.files())
