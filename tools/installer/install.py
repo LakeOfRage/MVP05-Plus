@@ -5904,16 +5904,15 @@ def save_editor_tool(frm, root, tk, ttk):
         # (picks kept across levels: a big-leaguer and a prospect can go in one trade)
         xsides.append(dict(club=club, box=cbox, lvl=lvl, lbox=lbox, lst=lst, pt=pt, keys=[], blocks=[], picked=[],
                            picked_l=picked_l))
-    ttk.Label(xf, foreground="#666", wraplength=560, justify="left", text=(
-        "Up to three players a side, the same number each way, from MLB or a farm team. Each takes the roster spot "
-        "of one going the other way, so a prospect and an MLB player swap levels. Staffs and lineups refill when "
-        "hitters go for pitchers. Payrolls change with the contracts. Click a column to sort; double-click a player "
-        "for his card.")).grid(
-        row=1, column=0, columnspan=2, sticky="w", pady=(6, 0))
-    xjudge = ttk.Label(xf, text="", foreground="#555", wraplength=560, justify="left")
-    xjudge.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
+    # (the buttons right under the lists, then the CPU's answer and the payrolls, then a short note)
     xbar = ttk.Frame(xf)
-    xbar.grid(row=2, column=0, columnspan=2, sticky="we", pady=(8, 0))
+    xbar.grid(row=1, column=0, columnspan=2, sticky="we", pady=(8, 0))
+    xjudge = ttk.Label(xf, text="", foreground="#333", wraplength=760, justify="left")
+    xjudge.grid(row=2, column=0, columnspan=2, sticky="w", pady=(10, 0))
+    ttk.Label(xf, foreground="#666", wraplength=760, justify="left", text=(
+        "Up to three players a side, the same number each way. Each takes the roster spot of one going the other "
+        "way, so a prospect traded for an MLB player swaps levels. Double-click a player for his card.")).grid(
+        row=3, column=0, columnspan=2, sticky="w", pady=(10, 0))
     xgo = ttk.Button(xbar, text="Make trade")
     xgo.pack(side="right")
     xfind = ttk.Button(xbar, text="Trade Finder...")
@@ -5952,7 +5951,7 @@ def save_editor_tool(frm, root, tk, ttk):
         sd = xsides[i]
         try:
             e = editor()
-            sd["picked_l"].configure(text=("Picked: " + ", ".join(e.name(k) for k in sd["picked"]))
+            sd["picked_l"].configure(text=("Selected: " + ", ".join(e.name(k) for k in sd["picked"]))
                                      if sd["picked"] else "")
         except Exception:
             sd["picked_l"].configure(text="")
@@ -6356,15 +6355,17 @@ def save_editor_tool(frm, root, tk, ttk):
     lcols = ttk.Frame(lf)
     lcols.grid(row=1, column=0, columnspan=2, sticky="nw", pady=(8, 0))
     ttk.Label(lcols, text="Batting order").grid(row=0, column=0, sticky="w")
-    ltree = ttk.Treeview(lcols, columns=("n", "player", "pos", "mood"), show="headings", height=9,
+    ltree = ttk.Treeview(lcols, columns=("n", "player", "pos", "ovr", "mood"), show="headings", height=9,
                          selectmode="browse")
-    for c_, t_, w_ in (("n", "#", 28), ("player", "Player", 160), ("pos", "Pos", 40), ("mood", "Mood", 46)):
+    for c_, t_, w_ in (("n", "#", 28), ("player", "Player", 160), ("pos", "Pos", 40), ("ovr", "OVR", 44),
+                       ("mood", "Mood", 46)):
         ltree.heading(c_, text=t_)
         ltree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
     ltree.grid(row=1, column=0, sticky="w")
     ttk.Label(lcols, text="Bench").grid(row=2, column=0, sticky="w", pady=(6, 0))
-    btree = ttk.Treeview(lcols, columns=("player", "pos", "mood"), show="headings", height=4, selectmode="browse")
-    for c_, t_, w_ in (("player", "Player", 188), ("pos", "Pos", 40), ("mood", "Mood", 46)):
+    btree = ttk.Treeview(lcols, columns=("player", "pos", "ovr", "mood"), show="headings", height=4,
+                         selectmode="browse")
+    for c_, t_, w_ in (("player", "Player", 188), ("pos", "Pos", 40), ("ovr", "OVR", 44), ("mood", "Mood", 46)):
         btree.heading(c_, text=t_)
         btree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
     btree.grid(row=3, column=0, sticky="w")
@@ -6378,15 +6379,17 @@ def save_editor_tool(frm, root, tk, ttk):
     lsave.pack(side="right")
     # (the staff beside the lineup in one grid: its list as tall as the order and the bench together, both rows of
     # buttons on one line)
-    ttk.Label(lcols, text="Pitching staff").grid(row=0, column=1, sticky="w", padx=(20, 0))
-    stree = ttk.Treeview(lcols, columns=("role", "player", "next", "mood"), show="headings", height=10,
-                         selectmode="browse")
-    for c_, t_, w_ in (("role", "Role", 46), ("player", "Pitcher", 160), ("next", "", 72), ("mood", "Mood", 46)):
+    ttk.Label(lcols, text="Pitching staff").grid(row=0, column=1, sticky="w", padx=(40, 0))
+    stree = ttk.Treeview(lcols, columns=("role", "player", "next", "ovr", "energy", "mood"), show="headings",
+                         height=10, selectmode="browse")
+    # (Energy: his stamina left against his stamina rating, the game's energy bar)
+    for c_, t_, w_ in (("role", "Role", 46), ("player", "Pitcher", 160), ("next", "", 72), ("ovr", "OVR", 44),
+                       ("energy", "Energy", 62), ("mood", "Mood", 46)):
         stree.heading(c_, text=t_)
         stree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
-    stree.grid(row=1, column=1, rowspan=3, sticky="nsw", padx=(20, 0))
+    stree.grid(row=1, column=1, rowspan=3, sticky="nsw", padx=(40, 0))
     sbar = ttk.Frame(lcols)
-    sbar.grid(row=4, column=1, sticky="we", pady=(8, 0), padx=(20, 0))
+    sbar.grid(row=4, column=1, sticky="we", pady=(8, 0), padx=(40, 0))
     snextb = ttk.Button(sbar, text="Set as next starter", state="disabled")
     snextb.pack(side="left")
     sswapb = ttk.Button(sbar, text="Swap roles \u25be")
@@ -6401,16 +6404,20 @@ def save_editor_tool(frm, root, tk, ttk):
         for t_ in (ltree, btree, stree):
             t_.delete(*t_.get_children())
         mood = lst_.get("mood") or {}
+        ovr = lst_.get("ovr") or {}
+        energy = lst_.get("energy") or {}
         for i, (k, pos) in enumerate(lst_["order"]):
             ltree.insert("", "end", iid=str(i), values=(i + 1, PTEXT if pos == "P" else lst_["names"].get(k, "?"), pos,
+                                                         "" if pos == "P" else ovr.get(k, ""),
                                                          "" if pos == "P" else mood.get(k, "")))
         for i, k in enumerate(lst_["bench"]):
             btree.insert("", "end", iid=str(i), values=(lst_["names"].get(k, "?"), lst_["pos"].get(k, ""),
-                                                         mood.get(k, "")))
+                                                         ovr.get(k, ""), mood.get(k, "")))
         for i, (role, k) in enumerate(lst_["staff"]):
             stree.insert("", "end", iid=str(i), values=(role, lst_["names"].get(k, "?") if k else "(open)",
                                                          NEXT if k and role.startswith("SP") and k == lst_["next"]
-                                                         else "", mood.get(k, "") if k else ""))
+                                                         else "", ovr.get(k, "") if k else "",
+                                                         energy.get(k, "") if k else "", mood.get(k, "") if k else ""))
         snextb.configure(state="disabled")
 
     def lfill(*_, keep=None):
@@ -6444,7 +6451,20 @@ def save_editor_tool(frm, root, tk, ttk):
         placed = {k for _, k in staff if k}
         staff += [["—", k] for k in sorted((k for k in keys if pit[k] and k not in placed), key=e.name)]
         sp = L["roles"]["SP"]
+        ovr_, energy_ = {}, {}
+        for k in keys:
+            try:
+                ovr_[k] = pfacts(e, k)[0]
+            except Exception:
+                pass
+            if pit[k]:
+                try:
+                    pp = e.pitches(k)
+                    energy_[k] = f"{pp['current']}/{pp['stamina']}"
+                except Exception:
+                    pass
         lst_.update(keys=keys, names={k: e.name(k) for k in keys}, pos=prim, pit=pit, club=club, which=which,
+                    ovr=ovr_, energy=energy_,
                     order=order, bench=sorted((k for k in keys if not pit[k] and k not in used), key=e.name),
                     staff=staff, next=sp[L["next"]] if sp else None)
         try:  # (each player's happiness and the club's chemistry, as the game works them out)
