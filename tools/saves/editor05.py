@@ -465,7 +465,7 @@ class Editor:
             return N.pitch_score(r) if r else 0
         return sum(self.save["ratings"].get(k) or (0,)) / 4
 
-    def spare(self, pitcher):
+    def spare(self, pitcher, avoid=()):
         """the free agent whose record a player brought back takes: one who'll never matter. An unsigned player on no
         roster, isn't a top prospect, and is among the weakest 20% of all the save's players of his kind (pitchers with
         pitchers, hitters with hitters): the weakest 10% first, among them one who has never played anywhere first,
@@ -484,7 +484,62 @@ class Editor:
                 and k not in self.__dict__.get("_used", ()) and self.skill(k, pitcher) <= line]
         if not pool:
             raise EditError("this save has no spare free agent weak enough to give up his record")
-        return min(pool, key=lambda k: (self.skill(k, pitcher) > line10, k in sv["history"], self.skill(k, pitcher), k))
+        return min(pool, key=lambda k: (k in avoid, self.skill(k, pitcher) > line10, k in sv["history"],
+                                        self.skill(k, pitcher), k))
+
+    # ---- a new player: a spare free agent's record made over (as unretire does, with the game's own records) --------
+    LEVELS = {"Prospect": 45, "Average": 60, "Good": 70, "Star": 82}
+
+    def create_player(self, first, last, primary, bats, throws, born, level="Average", number=None, height=73,
+                      weight=195, db=None):
+        """a new free agent: a spare's record (spare: one who'll never matter, and one without a portrait in the
+        game's database when db is given, so he has no one else's face), his stats, history, contract, injury, star
+        and prospect marks cleared, then named, placed (primary: a PRIMARY code), his info set and every rating at
+        level (LEVELS, or a number 0-100; the Players tab sets them one by one after). His key."""
+        if primary not in PRIMARY:
+            raise EditError("pick a position from the list")
+        if self.rosters:
+            raise EditError("roster saves have no free agents to make over")
+        lvl = self.LEVELS.get(level, level)
+        if not isinstance(lvl, int) or not 20 <= lvl <= 100:
+            raise EditError("pick a starting level")
+        pit = primary in PITCHER
+        avoid = set(db.players) if db is not None else ()
+        b = self.spare(pit, avoid)
+        self.__dict__.setdefault("_used", set()).add(b)
+        gone = self.name(b)
+        x = bytes(self.x)
+        for w, do, n in _player_spans(x, _key_rows(x)[b], _stat_rows(x).get(b)):
+            if w not in KEEP:
+                self.x[do:do + n] = bytes(n)  # (his stats and the rest: cleared, as for a player brought back)
+        o, r = _record(self.x, _key_rows(x)[b])
+        _set_fields(r, f07=2, f16=0, f17=0, f18=0, f19=0, f1A=0, f1C=0, f1D=100, f1E=0, f1F=0, f33=0,
+                    f34=2, f35=2, f36=2)  # (no portrait, no stars, no contract, rested, not hurt, a content deal)
+        self.x[o:o + 60] = bytes(r[36:] + r[:36])
+        self.set_history(b, None)
+        self.save["history"].pop(b, None)
+        for d in ("careers",):
+            for side in (self.save.get(d) or {}).values():
+                side.pop(b, None)
+        for d in ("stars", "prospects"):
+            (self.save.get(d) or {}).pop(b, None)
+        mark = len(self.changed)
+        self.set_name(b, first, last)
+        self.set_positions(b, primary, None if pit else primary)
+        info = self.info(b)
+        self.set_info(b, info["number"] if number is None else number, bats, throws, height, weight, born)
+        if pit:
+            self.set_pitching(b, lvl, lvl, min(100, lvl + 10))
+            self.set_ratings(b, durability=lvl)
+            for i, pp in enumerate(self.pitches(b)["pitches"]):
+                if pp:
+                    self.set_pitch(b, i, pp["kind"], round(lvl * 15 / 100), lvl, pp["velocity"])
+        else:
+            self.set_ratings(b, **{n: lvl for n, _, _ in RATINGS})
+        del self.changed[mark:]
+        self.changed.append(f"{first} {last}".strip() + f" created as a free agent ({PRIMARY[primary]}, in place of "
+                            f"{gone}, an unsigned free agent)")
+        return b
 
     def unretire(self, other, k):
         """his records from the other save copied over a spare free agent's (spare), the rest of that player's lines

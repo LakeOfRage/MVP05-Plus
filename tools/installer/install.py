@@ -4913,6 +4913,7 @@ def save_editor_tool(frm, root, tk, ttk):
 
         go.configure(command=run)
         ent.bind("<Return>", run)
+        lst.line, lst.query = line, q  # (for a button beside Find, and to look a player up from code)
         chosen = lambda: found[lst.curselection()[0]][0] if lst.curselection() else None
         return lst, found, chosen, run
 
@@ -4927,7 +4928,80 @@ def save_editor_tool(frm, root, tk, ttk):
     plf = ttk.Frame(book, padding=10)
     book.add(plf, text="Players")
     plf.columnconfigure(1, weight=1)
-    slist, sfound, schosen, _ = finder(plf, "Player", lambda e, k: True, height=3)
+    slist, sfound, schosen, srun = finder(plf, "Player", lambda e, k: True, height=3)
+    screate = ttk.Button(slist.line, text="Create player...")
+    screate.pack(side="left", padx=(12, 0))
+
+    def create_player():
+        """a new free agent: name, position, bats and throws, age, number and a starting level for every rating"""
+        try:
+            e = editor()
+        except Exception as ex:
+            return say(f"Can't read that save: {ex}", "#a33")
+        if e.rosters:
+            return say("Roster saves have no spare players to make over: create players in a dynasty or owner save.",
+                       "#a33")
+        w = tk.Toplevel(plf.winfo_toplevel())
+        w.title("Create Player")
+        w.transient(plf.winfo_toplevel())
+        f = ttk.Frame(w, padding=12)
+        f.pack(fill="both", expand=True)
+        v = dict(first=tk.StringVar(), last=tk.StringVar(), pos=tk.StringVar(value="SS"), bats=tk.StringVar(value="R"),
+                 throws=tk.StringVar(value="R"), age=tk.StringVar(value="24"), number=tk.StringVar(value="0"),
+                 level=tk.StringVar(value="Average"))
+        rows_ = (("First name", ttk.Entry(f, textvariable=v["first"], width=16)),
+                 ("Last name", ttk.Entry(f, textvariable=v["last"], width=20)),
+                 ("Position", ttk.Combobox(f, textvariable=v["pos"], state="readonly", width=6,
+                                           values=[E.PRIMARY[c] for c in (0, 10, 1, 2, 3, 4, 5, 6, 7, 8)])),
+                 ("Bats", ttk.Combobox(f, textvariable=v["bats"], values=list(E.BATS), state="readonly", width=4)),
+                 ("Throws", ttk.Combobox(f, textvariable=v["throws"], values=list(E.THROWS), state="readonly",
+                                         width=4)),
+                 ("Age", ttk.Spinbox(f, textvariable=v["age"], from_=17, to=45, width=5)),
+                 ("Number", ttk.Spinbox(f, textvariable=v["number"], from_=0, to=99, width=5)),
+                 ("Ratings", ttk.Combobox(f, textvariable=v["level"], values=list(E.Editor.LEVELS), state="readonly",
+                                          width=10)))
+        for i, (t_, wdg) in enumerate(rows_):
+            ttk.Label(f, text=t_).grid(row=i, column=0, sticky="w", pady=2)
+            wdg.grid(row=i, column=1, sticky="w", padx=(10, 0), pady=2)
+        ttk.Label(f, foreground="#666", wraplength=300, justify="left", text=(
+            "He joins the free agents (sign him in Transactions). Every rating starts at the level picked "
+            f"({', '.join(f'{n} {r}' for n, r in E.Editor.LEVELS.items())}); fine-tune them here after.")).grid(
+            row=len(rows_), column=0, columnspan=2, sticky="w", pady=(8, 0))
+        msg = ttk.Label(f, text="", foreground="#a33", wraplength=300, justify="left")
+        msg.grid(row=len(rows_) + 1, column=0, columnspan=2, sticky="w")
+
+        def go():
+            try:
+                import datetime as dt_
+                age = int(float(v["age"].get()))
+                e2 = editor()
+                born = dt_.date(e2._year() - age, 4, 1)
+                code = next(c for c, n in E.PRIMARY.items() if n == v["pos"].get())
+                k = e2.create_player(v["first"].get(), v["last"].get(), code, E.BATS.index(v["bats"].get()),
+                                     E.THROWS.index(v["throws"].get()), born, v["level"].get(),
+                                     int(float(v["number"].get())), db=database())
+                e2.write(root, "Save Editor - create player")
+            except Exception as ex:
+                return msg.configure(text=f"Nothing was changed: {ex}.")
+            name = e2.name(k)
+            w.destroy()
+            load_saves()
+            slist.query.set(name)
+            srun()
+            if sfound:
+                slist.selection_set(0)
+                slist.event_generate("<<ListboxSelect>>")
+                sshow()
+            say(f"Created {name}, a free agent. The old save is in Saves > Backups.", "#1a7f37")
+        bar = ttk.Frame(f)
+        bar.grid(row=len(rows_) + 2, column=0, columnspan=2, sticky="we", pady=(10, 0))
+        ttk.Button(bar, text="Cancel", command=w.destroy).pack(side="right")
+        ttk.Button(bar, text="Create", command=go).pack(side="right", padx=(0, 6))
+        w.bind("<Escape>", lambda _: w.destroy())
+        rows_[0][1].focus_set()
+        w.grab_set()
+
+    screate.configure(command=create_player)
     pbook = ttk.Notebook(plf)
     pbook.grid(row=2, column=0, columnspan=2, sticky="nwe", pady=(6, 0))
     pbook.after_idle(lambda: fit_to_tab(pbook))

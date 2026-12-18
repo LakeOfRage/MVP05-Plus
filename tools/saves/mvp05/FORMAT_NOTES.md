@@ -470,6 +470,10 @@ all): four parts, individual, team, role and contract, each scored out of 25 (24
   and 0x34-0x36 the contract adjustments, as already found). So 0x1C is playedtoday and 0x1D energylevel, 0-100,
   100 rested: everyday players 91-94 in a season, a starting catcher 70, bench players 100. Pitchers have it too,
   apart from their stamina left (the pitching record's bits 167-173). `Editor.energy`.
+- A created player (`Editor.create_player`): a spare unsigned free agent's record (as `unretire` takes, preferring
+  one with no attrib.dat row, so no portrait), every table line but the ratings' cleared, his history group gone,
+  f07 2 (as every player outside the database has), f16/f17 (stars, prospect) 0, no contract, f1D energy 100,
+  f34-f36 2, 2, 2; then named, placed and rated. Signed, and read back by the Save Editor and League News.
 - In a contract talk (0x462C35) the role a player asks for is capped at his status while he's under contract.
 - Team chemistry (0x474FB0): the club's players' happiness, each counted by (star level + 1)^2 (his field 0x16, f16:
   a 5-star counts 25 times a 1-star); 70 with no players. It's EA's "Team Chemistry". It matters in games (0x1B5940,
