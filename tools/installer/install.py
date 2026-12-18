@@ -2233,13 +2233,20 @@ def fit_to_tab(nb, min_tab=None):
             else:
                 top.after_cancel(st["pin"])
             st["pin"] = top.after(80, release)
-        for t in tabs_:
-            f = nb.nametowidget(t)
-            open_ = t == sel
-            f.grid_propagate(open_)
-            f.pack_propagate(open_)
-            if not open_:
-                f.configure(width=st["w"], height=st["h"])
+        # (only the tab closing and the tab opening change: the rest were sized once, so a switch doesn't lay out
+        # every tab again, the Players tab's few hundred boxes and all)
+        touch = tabs_ if st.get("open") is None else [t for t in tabs_ if t in (st["open"], sel)]
+        for t in touch:
+            try:
+                f = nb.nametowidget(t)
+                open_ = t == sel
+                f.grid_propagate(open_)
+                f.pack_propagate(open_)
+                if not open_:
+                    f.configure(width=st["w"], height=st["h"])
+            except Exception:
+                pass
+        st["open"] = sel
     nb.bind("<<NotebookTabChanged>>", fit, add="+")
     nb.after_idle(fit)
     return fit
@@ -5004,7 +5011,8 @@ def save_editor_tool(frm, root, tk, ttk):
     screate.configure(command=create_player)
     pbook = ttk.Notebook(plf)
     pbook.grid(row=2, column=0, columnspan=2, sticky="nwe", pady=(6, 0))
-    pbook.after_idle(lambda: fit_to_tab(pbook))
+    # (no fit_to_tab here: the Players tab keeps its tallest sub-tab's height, so a sub-tab switch doesn't resize the
+    # window and draw it twice)
     shows = {}  # (each tab's show; a tab is read when it's opened, once a player, so edits on another tab stay)
 
     def sshow(*_):
