@@ -5914,9 +5914,9 @@ def save_editor_tool(frm, root, tk, ttk):
         "way, so a prospect traded for an MLB player swaps levels. Double-click a player for his card.")).grid(
         row=3, column=0, columnspan=2, sticky="w", pady=(10, 0))
     xgo = ttk.Button(xbar, text="Make trade")
-    xgo.pack(side="right")
     xfind = ttk.Button(xbar, text="Trade Finder...")
     xfind.pack(side="left")
+    xgo.pack(side="left", padx=(8, 0))  # (the two side by side)
 
     def xclubs():
         db_ = database()
@@ -6380,7 +6380,7 @@ def save_editor_tool(frm, root, tk, ttk):
     lsave.pack(side="right")
     # (the staff beside the lineup in one grid: its list as tall as the order and the bench together, both rows of
     # buttons on one line)
-    ttk.Label(lcols, text="Pitching staff").grid(row=0, column=1, sticky="w", padx=(40, 0))
+    ttk.Label(lcols, text="Pitching staff").grid(row=0, column=1, sticky="w", padx=(72, 0))
     stree = ttk.Treeview(lcols, columns=("role", "player", "next", "ovr", "energy", "stamina", "mood"),
                          show="headings", height=10, selectmode="browse")
     # (Energy: every player's energy level, 100 rested; Stamina: a pitcher's stamina left against his rating)
@@ -6388,9 +6388,9 @@ def save_editor_tool(frm, root, tk, ttk):
                        ("energy", "Energy", 54), ("stamina", "Stamina", 62), ("mood", "Mood", 46)):
         stree.heading(c_, text=t_)
         stree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
-    stree.grid(row=1, column=1, rowspan=3, sticky="nsw", padx=(40, 0))
+    stree.grid(row=1, column=1, rowspan=3, sticky="nsw", padx=(72, 0))
     sbar = ttk.Frame(lcols)
-    sbar.grid(row=4, column=1, sticky="we", pady=(8, 0), padx=(40, 0))
+    sbar.grid(row=4, column=1, sticky="we", pady=(8, 0), padx=(72, 0))
     snextb = ttk.Button(sbar, text="Set as next starter", state="disabled")
     snextb.pack(side="left")
     sswapb = ttk.Button(sbar, text="Swap roles \u25be")
