@@ -124,6 +124,12 @@ check("ticking VSync saves it", ST.read(root).get("vsync") == vsync.get())
 mode.set("Windowed")
 tick()
 check("picking a display mode saves it", ST.read(root).get("display_mode") == "windowed")
+# (the test's own pick, as choosing Widescreen in its dropdown does: the aspect ratio and a resolution of that
+# shape. A fresh Settings tab takes the desktop's shape, and GitHub's Windows runners have a 4:3 desktop, where
+# 1600 x 900 rightly isn't saved)
+res.set("1280 x 720")
+aspect.set("Widescreen (16:9)")
+tick()
 res.set("1600 x 9")  # (typing: not finished)
 tick()
 check("a half-typed resolution isn't saved, and nothing is said", ST.read(root).get("height") != 9
