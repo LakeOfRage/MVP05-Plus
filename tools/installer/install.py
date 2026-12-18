@@ -6522,11 +6522,11 @@ def save_editor_tool(frm, root, tk, ttk):
     # (the staff beside the lineup in one grid: its list as tall as the order and the bench together, both rows of
     # buttons on one line)
     ttk.Label(lcols, text="Pitching staff").grid(row=0, column=1, sticky="w", padx=(72, 0))
-    stree = ttk.Treeview(lcols, columns=("role", "player", "next", "ovr", "energy", "stamina", "mood"),
+    stree = ttk.Treeview(lcols, columns=("role", "player", "next", "ovr", "stamina", "mood"),
                          show="headings", height=10, selectmode="browse")
-    # (Energy: every player's energy level, 100 rested; Stamina: a pitcher's stamina left against his rating)
+    # (Stamina: a pitcher's stamina left against his rating, how tired he is; the hitters show Energy)
     for c_, t_, w_ in (("role", "Role", 46), ("player", "Pitcher", 160), ("next", "", 72), ("ovr", "OVR", 44),
-                       ("energy", "Energy", 54), ("stamina", "Stamina", 62), ("mood", "Mood", 46)):
+                       ("stamina", "Stamina", 62), ("mood", "Mood", 46)):
         stree.heading(c_, text=t_)
         stree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
     stree.grid(row=1, column=1, rowspan=3, sticky="nsw", padx=(72, 0))
@@ -6561,8 +6561,7 @@ def save_editor_tool(frm, root, tk, ttk):
             stree.insert("", "end", iid=str(i), values=(role, lst_["names"].get(k, "?") if k else "(open)",
                                                          NEXT if k and role.startswith("SP") and k == lst_["next"]
                                                          else "", ovr.get(k, "") if k else "",
-                                                         energy.get(k, "") if k else "", stam.get(k, "") if k else "",
-                                                         mood.get(k, "") if k else ""))
+                                                         stam.get(k, "") if k else "", mood.get(k, "") if k else ""))
         snextb.configure(state="disabled")
 
     def lfill(*_, keep=None):
