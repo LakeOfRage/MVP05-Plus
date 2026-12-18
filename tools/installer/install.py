@@ -5754,6 +5754,12 @@ def save_editor_tool(frm, root, tk, ttk):
         pic.grid(row=0, column=0, rowspan=4, sticky="nw", padx=(0, 14))
         try:
             n = N_.photo_of(db_, k) if db_ else None
+            try:  # (the portrait goes with the game's database row for the key: a player on a recycled record, a
+                # draftee or a created player, isn't the one in it, so no portrait rather than someone else's)
+                if n is not None and str(db_.players[k].get(1, "")).strip().lower() != e.first_last(k)[1].strip().lower():
+                    n = None
+            except Exception:
+                pass
             if n is not None:
                 import potd, base64
                 from PIL import Image
@@ -6195,7 +6201,7 @@ def save_editor_tool(frm, root, tk, ttk):
         ttk.Label(head_, wraplength=640, justify="left", foreground="#555", text=(
             "\u2022  OVR is the overall the game rates players by for contracts and trades. Double-click a player "
             "for his card.\n"
-            "\u2022  Hitters can go for pitchers; staffs and lineups refill.\n"
+
             "\u2022  With two or more a side, the CPU won't give up its best player for less.\n"
             "\u2022  The CPU prizes youth and low salaries, so it often gives up older, pricey stars.")).pack(
             anchor="w", pady=(4, 0))
@@ -6208,9 +6214,14 @@ def save_editor_tool(frm, root, tk, ttk):
             club = tk.StringVar(value=start if start in names else names[c])
             box = ttk.Combobox(col, textvariable=club, values=names, state="readonly", width=24)
             box.pack(anchor="w", pady=(2, 4))
-            pt = ptable(col, height=14, multi=True, level=True)
+            sel_l = ttk.Label(col, text="", foreground="#555", wraplength=420, justify="left")
+            pt = ptable(col, height=14, multi=True, level=True,
+                        on_select=lambda c=c: sides[c]["sel_l"].configure(text=(
+                            "Selected: " + ", ".join(e.name(k) for k in ppicked(sides[c]["pt"])))
+                            if ppicked(sides[c]["pt"]) else ""))
             pt["tree"].pack(anchor="w")
-            sides.append(dict(club=club, box=box, pt=pt, keys=[]))
+            sel_l.pack(anchor="w", pady=(2, 0))  # (as the Trade tab: who's picked, under the list)
+            sides.append(dict(club=club, box=box, pt=pt, keys=[], sel_l=sel_l))
         teams = e.team_keys()
 
         def fill(i):
@@ -6220,7 +6231,7 @@ def save_editor_tool(frm, root, tk, ttk):
             pset(sd["pt"], e, list(org), levels={k: ("MLB" if b < 30 else db_.levels.get(teams[b], "Farm"))
                                                  for k, b in org.items()})
         for i, sd in enumerate(sides):
-            sd["box"].bind("<<ComboboxSelected>>", lambda _, i=i: fill(i))
+            sd["box"].bind("<<ComboboxSelected>>", lambda _, i=i: (fill(i), sides[i]["sel_l"].configure(text="")))
             fill(i)
         opts = ttk.LabelFrame(f, text="Options", padding=(10, 6))
         opts.grid(row=2, column=0, columnspan=2, sticky="we", pady=(12, 0))

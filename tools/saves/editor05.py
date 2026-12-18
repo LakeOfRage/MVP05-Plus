@@ -490,10 +490,21 @@ class Editor:
     # ---- a new player: a spare free agent's record made over (as unretire does, with the game's own records) --------
     LEVELS = {"Prospect": 45, "Average": 60, "Good": 70, "Star": 82}
 
+    def worst_free_agent(self, pitcher):
+        """the free agent with the lowest overall (the lists' OVR: his 0-1 value) among the pitchers or the hitters
+        (a pitcher's record has a pitching line, a hitter's none, so a new player takes one of his own kind): the one
+        at the bottom of the Free Agents list"""
+        stat = _stat_rows(bytes(self.x))
+        pool = [k for k in self.free_agents() if (self.positions(k)[0] in PITCHER) == pitcher
+                and (k in stat) == pitcher and self.save.get("born", {}).get(k)
+                and k not in self.__dict__.get("_used", ())]
+        if not pool:
+            raise EditError(f"this save has no {'pitcher' if pitcher else 'hitter'} free agent to make over")
+        return min(pool, key=lambda k: (self._trade_facts(k)[0], k))
+
     def create_player(self, first, last, primary, bats, throws, born, level="Average", number=None, height=73,
                       weight=195, db=None):
-        """a new free agent: a spare's record (spare: one who'll never matter, and one without a portrait in the
-        game's database when db is given, so he has no one else's face), his stats, history, contract, injury, star
+        """a new free agent in the worst free agent's record (worst_free_agent: the lowest overall of his kind), his stats, history, contract, injury, star
         and prospect marks cleared, then named, placed (primary: a PRIMARY code), his info set and every rating at
         level (LEVELS, or a number 0-100; the Players tab sets them one by one after). His key."""
         if primary not in PRIMARY:
@@ -504,8 +515,7 @@ class Editor:
         if not isinstance(lvl, int) or not 20 <= lvl <= 100:
             raise EditError("pick a starting level")
         pit = primary in PITCHER
-        avoid = set(db.players) if db is not None else ()
-        b = self.spare(pit, avoid)
+        b = self.worst_free_agent(pit)
         self.__dict__.setdefault("_used", set()).add(b)
         gone = self.name(b)
         x = bytes(self.x)

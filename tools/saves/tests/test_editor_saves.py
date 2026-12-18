@@ -68,6 +68,7 @@ def run(src):
     if not e2.rosters:  # a created player: a free agent with the name, position and level given, no history
         import datetime as _dt
         e3 = E.Editor(src)
+        worst = e3.worst_free_agent(False)
         ck = e3.create_player("Test", "Creation", 7, 1, 0, _dt.date(e3._year() - 23, 4, 1), "Good", 9, db=db)
         out3 = e3.built()
         p3 = os.path.join(d, "c"); shutil.copytree(src, p3, dirs_exist_ok=True)
@@ -75,7 +76,7 @@ def run(src):
         e4 = E.Editor(p3)
         checks["create"] = (e4.name(ck) == "Test Creation" and e4.positions(ck)[0] == 7 and ck in e4.free_agents()
                             and e4.contract(ck) is None and e4.ratings(ck)["contact_r"] == 70
-                            and not e4.save["history"].get(ck) and ck not in db.players)
+                            and not e4.save["history"].get(ck) and ck == worst)
     print(src.split("/")[-1], "all ok" if all(checks.values()) else {k_:v for k_,v in checks.items() if not v})
 for src in sys.argv[2:]:
     run(src)
