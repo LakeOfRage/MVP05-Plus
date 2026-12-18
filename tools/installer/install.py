@@ -5461,7 +5461,7 @@ def save_editor_tool(frm, root, tk, ttk):
         out = f"{now['team']} payroll (majors and minors): ${now['payroll'] / 1e6:.1f}M of a ${now['budget'] / 1e6:.1f}M budget."
         if new and new["payroll"] != now["payroll"]:
             out += f" With this contract: ${new['payroll'] / 1e6:.1f}M."
-            if new["payroll"] > new["budget"] and new["user"]:
+            if new["payroll"] > new["budget"] and new["user"] and (e.options() or {}).get("budgets", True):
                 out += (" That's over budget: the game will ask to let the CPU cut your roster (raise the budget "
                         "or trim payroll).")
         return out
@@ -6176,7 +6176,7 @@ def save_editor_tool(frm, root, tk, ttk):
             if over:
                 notes.append((f"Over budget ({', '.join(over)}): the game won't allow this trade with Budgets on.",
                               "#a33"))
-            elif any(b_) and not any(r and r["checked"] for r in b_):
+            elif fair and any(b_) and not any(r and r["checked"] for r in b_):
                 notes.append(("Budgets is off: payrolls don't limit trades.", "#555"))
         except Exception:
             return xjudge_show()
@@ -6668,6 +6668,12 @@ def save_editor_tool(frm, root, tk, ttk):
         for a_, b_ in ((i, j), (j, i)):  # (the rotation and the closer stay full: an open spot can't go there)
             if not S_[b_][1] and S_[a_][0].split()[0] in ("SP", "CP"):
                 return say("The rotation takes five starters and one closer: swap him with a pitcher instead.")
+            # (and every bullpen role keeps one pitcher, as the game's own staffs always do)
+            if not S_[b_][1] and S_[a_][1]:
+                r_ = S_[a_][0].split()[0]
+                if r_ in ("LR", "MR", "SU") and sum(1 for r2, k2 in S_ if r2.split()[0] == r_ and k2) <= 1:
+                    return say(f"Each bullpen role keeps at least one pitcher: he's the only {r_}. Swap him with "
+                               "a pitcher instead.")
         nxt = next((n for n, (r, k) in enumerate(S_) if r.startswith("SP") and k == lst_["next"]), None)
         S_[i][1], S_[j][1] = S_[j][1], S_[i][1]
         if nxt is not None:

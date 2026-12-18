@@ -683,7 +683,10 @@ class Editor:
             return None
         pay = lambda ks: sum((self.save["contracts"].get(k) or (0, 0))[0] for k in ks)
         owner = getattr(self, "owner", None) is not None and bool(self.owner and self.owner[0])
-        on = (self.options() or {}).get("budgets", True)  # (the dynasty's Budgets setting: off, nothing's over)
+        # (the budget test is part of the CPU's Fair Trades check, 0x495350, which the game skips with Fair Trades off:
+        # so a trade is held to the budgets only with both Fair Trades and Budgets on)
+        o_ = self.options() or {}
+        on = o_.get("budgets", True) and o_.get("fair_trades", True)
         out = []
         for mine, theirs in ((keys_a, keys_b), (keys_b, keys_a)):
             p = self.payroll(db, mine[0])
@@ -899,6 +902,18 @@ class Editor:
         take("SP", ("LR", "MR", "SU"))
         take("CP", ("SU", "MR", "LR"))
         take("SU", ("MR", "LR"))
+        for r in ("LR", "MR", "SU"):  # (no bullpen role left empty: the game's own staffs always have one in each)
+            if not roles[r]:
+                if free:
+                    roles[r].append(free.pop(0))
+                    continue
+                src = max(("LR", "MR", "SU"), key=lambda r2: len(roles[r2]))
+                if len(roles[src]) < 2:
+                    if blk >= 30:  # (a farm team: left as the game itself leaves some)
+                        continue
+                    raise EditError(f"{name} would be short of pitchers for its bullpen (it needs 9: five starters, a "
+                                    "closer and one each in long relief, middle relief and setup)")
+                roles[r].append(roles[src].pop())
         for sl in list(free):  # (the rest into the bullpen, where there's room)
             r = next((r for r in ("MR", "LR", "SU") if len(roles[r]) < self.ROLE_CAPS[ROLES.index(r)]), None)
             if r is None:
@@ -945,7 +960,8 @@ class Editor:
 
     def _mix_problem(self, pairs, where, counts, posf=None):
         """why a trade that moves pitchers for hitters can't be (or None): each roster it touches keeps a staff
-        and lineups, at least 6 pitchers (five starters and a closer), at most 15 (the roles' room), and 9
+        and lineups, at least 9 pitchers (five starters, a closer and one in each bullpen role, as every staff of the
+        game's own has), at most 15 (the roles' room), and 9
         hitters"""
         posf = posf or (lambda k: self.positions(k)[0])
         pit = lambda k: posf(k) in PITCHER
@@ -959,8 +975,10 @@ class Editor:
             np_, nh = counts[blk]
             np_, nh = np_ + dp, nh - dp
             who = "a farm team" if blk >= 30 else "a big-league club"
-            if np_ < 6:
-                return f"that leaves {who} with {np_} pitchers: it needs 6 (five starters and a closer)"
+            least = 8 if blk >= 30 else 9  # (a farm team of the game's own can have 8 and an empty long relief)
+            if np_ < least:
+                return (f"that leaves {who} with {np_} pitchers: it needs {least} (five starters, a closer and "
+                        + ("two in the bullpen)" if blk >= 30 else "one each in long relief, middle relief and setup)"))
             if np_ > 15:
                 return f"that leaves {who} with {np_} pitchers: its staff has room for 15"
             if nh < 9:
@@ -1448,8 +1466,8 @@ class Editor:
         self.changed.append(f"lineup {LINEUPS[which].lower()} set")
 
     def set_roles(self, club, roles):
-        """roles: {role: [keys]}: the club's pitching staff. Five starters and a closer, the long relief (up to 3),
-        middle relief (up to 4) and setup (up to 2) as many as wanted: the role lists change length as they need
+        """roles: {role: [keys]}: the club's pitching staff. Five starters and a closer, the long relief (1 to 3),
+        middle relief (1 to 4) and setup (1 or 2) as wanted: the role lists change length as they need
         to (the save's later bytes move, as after a trade). Pitchers on its 25, each in one role at most; a pitcher
         left out has no role (the game's saves have some)."""
         o, at = self._lineup_at(club)
@@ -1462,6 +1480,8 @@ class Editor:
                 raise EditError("the rotation takes five starters")
             if role == "CP" and len(ks) != 1:
                 raise EditError("the staff takes one closer")
+            if role in ("LR", "MR", "SU") and not ks:  # (the game's own staffs always have one in each: 930 checked)
+                raise EditError(f"{ROLE_NAMES[role]} needs at least one pitcher")
             if len(ks) > cap:
                 raise EditError(f"{ROLE_NAMES[role]}: room for {cap}")
             for k in ks:
