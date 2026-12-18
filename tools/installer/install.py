@@ -6008,12 +6008,12 @@ def save_editor_tool(frm, root, tk, ttk):
     # (the buttons right under the lists, then the CPU's answer and the payrolls, then a short note)
     xbar = ttk.Frame(xf)
     xbar.grid(row=1, column=0, columnspan=2, sticky="we", pady=(8, 0))
-    xjudge = ttk.Label(xf, text="", foreground="#333", wraplength=760, justify="left")
+    # (the CPU's answer and the payrolls as a small table, a row a club, and a line for what stops the trade)
+    xjudge = ttk.Frame(xf)
     xjudge.grid(row=2, column=0, columnspan=2, sticky="w", pady=(10, 0))
     ttk.Label(xf, foreground="#666", wraplength=760, justify="left", text=(
-        "Up to three players a side, the same number each way. Each takes the roster spot of one going the other "
-        "way, so a prospect traded for an MLB player swaps levels. Double-click a player for his card.")).grid(
-        row=3, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        "Up to three a side, the same number each way. Players swap roster spots, MLB and farm alike. "
+        "Double-click a player for his card.")).grid(row=3, column=0, columnspan=2, sticky="w", pady=(10, 0))
     xgo = ttk.Button(xbar, text="Make trade")
     xfind = ttk.Button(xbar, text="Trade Finder...")
     xfind.pack(side="left")
@@ -6094,39 +6094,69 @@ def save_editor_tool(frm, root, tk, ttk):
                 sd["club"].set(names[i])
             xlevels(i)
 
+    def xjudge_show(rows=(), notes=(), heads=("", "CPU would", "Payroll after", "Budget")):
+        """the answer table: rows [(club, cpu, payroll, budget, colour of the payroll)], then notes [(text,
+        colour)] a line each"""
+        for w_ in xjudge.winfo_children():
+            w_.destroy()
+        r_ = 0
+        if rows:
+            for c_, h_ in enumerate(heads):
+                ttk.Label(xjudge, text=h_, foreground="#666").grid(row=0, column=c_, sticky="w", padx=(0, 24))
+            for r_, (club_, cpu_, pay_, bud_, col_) in enumerate(rows, 1):
+                for c_, (t_, fg_) in enumerate(((club_, "#333"), cpu_, (pay_, col_), (bud_, "#333"))):
+                    ttk.Label(xjudge, text=t_, foreground=fg_).grid(row=r_, column=c_, sticky="w", padx=(0, 24))
+        for i_, (t_, fg_) in enumerate(notes):
+            ttk.Label(xjudge, text=t_, foreground=fg_, wraplength=760, justify="left").grid(
+                row=r_ + 1 + i_, column=0, columnspan=4, sticky="w", pady=(6 if i_ == 0 else 0, 0))
+
     def xjudge_update(*_):
-        """how each club, if the CPU ran it, would judge the trade (the game's own check, with Fair Trades on)"""
+        """each club's answer, if the CPU ran it (the game's own check, with Fair Trades on), and its payroll after
+        against its budget"""
         names = xclubs()
         picks = [list(sd["picked"]) for sd in xsides]
         if not picks[0] or not picks[1]:
-            return xjudge.configure(text="")
+            return xjudge_show()
+        if len(picks[0]) != len(picks[1]):
+            return xjudge_show(notes=[("Pick the same number of players on each side.", "#a33")])
         try:
             e = editor()
             ab = [names.index(sd["club"].get()) for sd in xsides]
-            lines = []
+            fair = (e.options() or {}).get("fair_trades", True)
+            try:
+                b_ = e.trade_budgets(database(), picks[0], picks[1]) or [None, None]
+            except Exception:
+                b_ = [None, None]
+            m = lambda v: f"${v / 1e6:.1f}M"
+            rows, notes = [], []
             for i in (0, 1):
-                v = e.cpu_view(ab[i], picks[1 - i], picks[i])
                 who = xsides[i]["club"].get()
-                if v["ok"]:
-                    lines.append(f"The {who} would take it: they'd get {v['gain']:.2f} in trade value for "
-                                 f"{v['loss']:.2f}.")
-                elif v["why"] == "injured":
-                    lines.append(f"The {who} wouldn't: the game won't trade an injured player.")
-                elif v["why"] == "value":
-                    lines.append(f"The {who} wouldn't: they'd get {v['gain']:.2f} in trade value for "
-                                 f"{v['loss']:.2f}.")
+                if not fair:
+                    cpu = ("Accept", "#1a7f37")
                 else:
-                    lines.append(f"The {who} wouldn't: they'd give up the best player in it without getting one "
-                                 "nearly as good back.")
+                    v = e.cpu_view(ab[i], picks[1 - i], picks[i])
+                    why = {"injured": "injured player", "value": f"gets {v['gain']:.2f}, gives {v['loss']:.2f}"}.get(
+                        v["why"], "gives up its best player")
+                    cpu = (f"Accept (gets {v['gain']:.2f}, gives {v['loss']:.2f})", "#1a7f37") if v["ok"] else \
+                        (f"Decline ({why})", "#a33")
+                r = b_[i] if i < len(b_) else None
+                if r:
+                    over = r["over"]
+                    rows.append((who, cpu, m(r["after"]) + (" (over)" if over else ""),
+                                 "no limit (owner)" if r["exempt"] else m(r["budget"]), "#a33" if over else "#333"))
+                else:
+                    rows.append((who, cpu, "", "", "#333"))
+            if not fair:
+                notes.append(("Fair Trades is off: the CPU takes any trade that leaves both rosters legal.", "#555"))
+            over = [r["team"] for r in b_ if r and r["over"]]
+            if over:
+                notes.append((f"Over budget ({', '.join(over)}): the game won't allow this trade with Budgets on.",
+                              "#a33"))
+            elif any(b_) and not any(r and r["checked"] for r in b_):
+                notes.append(("Budgets is off: payrolls don't limit trades.", "#555"))
         except Exception:
-            return xjudge.configure(text="")
-        money = budget_lines(picks[0], picks[1])
-        head = "If the CPU ran them:\n"
-        if not (e.options() or {}).get("fair_trades", True):
-            head, lines = "", ["Fair Trades is off in this dynasty, so the CPU takes any trade that leaves both rosters "
-                               "legal."]
-        xjudge.configure(text=head + "\n".join(lines) + (
-            "\n" + money if money else ""))
+            return xjudge_show()
+        xjudge_show(rows, notes)
 
     for i, sd in enumerate(xsides):
         sd["box"].bind("<<ComboboxSelected>>", lambda _, i=i: (xlevels(i), xjudge_update()))
@@ -6150,25 +6180,6 @@ def save_editor_tool(frm, root, tk, ttk):
         say(e.changed[-1][7:].replace(" for ", " traded for ", 1) + ". The old save is in Saves > Backups.", "#1a7f37")
 
     xgo.configure(command=xtrade)
-
-    def budget_lines(give, get):
-        """ "Payroll after: Angels $108.7M of a $151.1M budget; Athletics ..." and who'd go over, or "" """
-        try:
-            b_ = editor().trade_budgets(database(), give, get)
-        except Exception:
-            b_ = None
-        if not b_ or not any(b_):
-            return ""
-        m = lambda v: f"${v / 1e6:.1f}M"
-        out = "Payroll after: " + "; ".join(
-            f"{r['team']} {m(r['after'])} of {m(r['budget'])}" + (" (owner: no limit)" if r["exempt"] else "")
-            for r in b_ if r) + "."
-        over = [r["team"] for r in b_ if r and r["over"]]
-        if over:
-            out += f"\nThe {' and the '.join(over)} would go over budget, so the game won't allow it (Budgets is on)."
-        elif not any(r and r["checked"] for r in b_):
-            out += " Budgets is off in this dynasty, so they don't limit trades."
-        return out
 
     def budget_ok(parent, give, get):
         """a club over its budget after the trade: ask whether to make it anyway"""
