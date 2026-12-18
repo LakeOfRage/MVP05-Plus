@@ -135,13 +135,35 @@ void Put(uint32_t locl, int i, const std::u16string& s) {
     if (s.size() > room) LOGR("music: \"%s...\" cut to %zu characters", std::string(s.begin(), s.end()).c_str(), room);
 }
 
+// A song's names kept to what EA's own fit: the game copies them into its own fixed-size text (the Jukebox and
+// "now playing"), sized for EA's soundtrack, and a longer name ran past it and crashed the game going back to the
+// menus (a 60-character title overwrote a saved frame pointer with its text). EA's longest name is 30 characters
+// (Louis XIV's "Finding Out True Love Is Blind") and its longest artist, title and album together 67 (Rock 'N' Roll
+// Soldiers), so a name is cut to 30 and the three to 67, the album first, then the title.
+constexpr size_t kNameMost = 30, kSongMost = 67;
+
+std::u16string Cut(const std::u16string& s, size_t most) {
+    if (s.size() <= most) return s;
+    std::u16string t = s.substr(0, most);
+    while (!t.empty() && t.back() == u' ') t.pop_back();
+    return t;
+}
+
 void Name(int slot, const Song& s) {
     uint32_t locl = FindText();
     if (!locl) return;
+    std::u16string artist = Cut(s.artist, kNameMost), title = Cut(s.title, kNameMost), album = Cut(s.album, kNameMost);
+    size_t over = artist.size() + title.size() + album.size();
+    if (over > kSongMost) album = Cut(album, album.size() - std::min(album.size(), over - kSongMost));
+    over = artist.size() + title.size() + album.size();
+    if (over > kSongMost) title = Cut(title, title.size() - std::min(title.size(), over - kSongMost));
+    if (artist != s.artist || title != s.title || album != s.album)
+        LOGR("music: \"%s\" named in EA's room: \"%s\"", std::string(s.title.begin(), s.title.end()).c_str(),
+             std::string(title.begin(), title.end()).c_str());
     int i = kTraxTitle + 1 + 3 * slot;
-    Put(locl, i, s.artist);
-    Put(locl, i + 1, s.title);
-    Put(locl, i + 2, s.album);
+    Put(locl, i, artist);
+    Put(locl, i + 1, title);
+    Put(locl, i + 2, album);
 }
 
 // audio\music\menuN.asf -> N - 1, else -1

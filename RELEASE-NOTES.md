@@ -54,6 +54,7 @@ Each change backs up the save first, as before. With a roster save picked, the t
 - **Low res pixels:** *Sharp pixels* is now called *Low res pixels*. It was being turned on for a sharper picture, when it does the opposite: it draws the game at 480p (720p in Xbox 720p mode). The Display settings now say when it's on and the render scale isn't being used.
 
 ## Fixed
+- **Crash with long song names:** a custom soundtrack song with a long title could crash the game going back to the menus. Song names are now kept to what EA's own soundtrack used: up to 30 characters each (the album, then the title, cut first).
 - **Players of the Month** counted full season totals when the schedule skipped a month (a short season).
 - **League News ages:** players the dynasty created (draftees) were given the age and star power of the retired player whose slot they took in the game's database.
 - **Trade grades:** clearer wording when the two players in a deal are about equally good.
