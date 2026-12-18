@@ -2222,10 +2222,11 @@ def fit_to_tab(nb, min_tab=None):
             nb.update_idletasks()
             heights = {t: nb.nametowidget(t).winfo_reqheight() for t in tabs_}
             st["w"] = max((nb.nametowidget(t).winfo_reqwidth() for t in tabs_), default=1)
-            if min_tab:  # (a closed tab keeps that tab's height, so no tab is shorter)
-                t_min = next((t for t in tabs_ if nb.tab(t, "text") == min_tab), None)
-                if t_min:
-                    st["h"] = max(heights[t_min], 1)
+            if min_tab:  # (a closed tab keeps that tab's height, so no tab is shorter; several: the tallest's)
+                want = (min_tab,) if isinstance(min_tab, str) else tuple(min_tab)
+                hs = [heights[t] for t in tabs_ if nb.tab(t, "text") in want]
+                if hs:
+                    st["h"] = max(max(hs), 1)
         elif top.winfo_ismapped():
             # (hold the window as it is while the tab changes and fills in)
             if st["pin"] is None:
@@ -5011,8 +5012,9 @@ def save_editor_tool(frm, root, tk, ttk):
     screate.configure(command=create_player)
     pbook = ttk.Notebook(plf)
     pbook.grid(row=2, column=0, columnspan=2, sticky="nwe", pady=(6, 0))
-    # (no fit_to_tab here: the Players tab keeps its tallest sub-tab's height, so a sub-tab switch doesn't resize the
-    # window and draw it twice)
+    # (Ratings, Pitching and Player Info share one height, the tallest's, so switching among them doesn't resize the
+    # window; only Details, much taller, makes it grow while it's open)
+    pbook.after_idle(lambda: fit_to_tab(pbook, min_tab=("Ratings", "Pitching", "Player Info")))
     shows = {}  # (each tab's show; a tab is read when it's opened, once a player, so edits on another tab stay)
 
     def sshow(*_):
