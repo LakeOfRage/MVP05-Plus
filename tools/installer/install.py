@@ -2195,6 +2195,23 @@ def desktop_resolution():
         return None
 
 
+def _hold_paint(top, hold):
+    """Windows: stop (hold) or restart a window's painting, every widget in it (each a window of its own there):
+    WM_SETREDRAW on its frame, then one RedrawWindow of it all. Elsewhere does nothing (False)"""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        hwnd = int(top.wm_frame(), 16)
+        u.SendMessageW(hwnd, 0x000B, 0 if hold else 1, 0)  # WM_SETREDRAW
+        if not hold:  # RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_FRAME
+            u.RedrawWindow(hwnd, None, None, 0x1 | 0x4 | 0x80 | 0x100 | 0x400)
+        return True
+    except Exception:
+        return False
+
+
 def fit_to_tab(nb, min_tab=None):
     """a ttk.Notebook as tall as the tab that's open (Tk makes it as tall as its tallest): the other tabs give up
     their height while they're closed and keep the widest tab's width, so the window doesn't jump sideways. On a
@@ -2212,6 +2229,30 @@ def fit_to_tab(nb, min_tab=None):
         except Exception:
             pass
 
+    def unhold():
+        for q in ("pin", "safety"):
+            if st.get(q):
+                try:
+                    top.after_cancel(st[q])
+                except Exception:
+                    pass
+                st[q] = None
+        if not st.get("held"):
+            return
+        try:
+            top.update_idletasks()  # (the new tab laid out, the window at its new size: all still unpainted)
+            release()
+            top.update_idletasks()
+        except Exception:
+            pass
+        finally:
+            st["held"] = False
+            _hold_paint(top, False)
+            try:
+                top.update_idletasks()
+            except Exception:
+                pass
+
     def fit(_=None):
         try:
             sel = nb.select()
@@ -2226,6 +2267,14 @@ def fit_to_tab(nb, min_tab=None):
                 t_min = next((t for t in tabs_ if nb.tab(t, "text") == min_tab), None)
                 if t_min:
                     st["h"] = max(heights[t_min], 1)
+        elif top.winfo_ismapped() and (st.get("held") or _hold_paint(top, True)):
+            # (Windows: nothing painted while the tab changes, fills in and the window takes its size; then all of
+            # it at once, so no half-drawn tab or blank window shows)
+            st["held"] = True
+            if st["pin"] is not None:
+                top.after_cancel(st["pin"])
+            st["pin"] = top.after_idle(unhold)
+            st["safety"] = st.get("safety") or top.after(600, unhold)  # (never left held)
         elif top.winfo_ismapped():
             # (hold the window as it is while the tab changes and fills in)
             if st["pin"] is None:
@@ -5019,7 +5068,16 @@ def save_editor_tool(frm, root, tk, ttk):
         if not pit and pbook.select() == str(pf):
             pbook.select(af)
         st["shown"] = set()
-        sub()
+        # (every tab filled in now, not when it's first opened: a switch then only shows what's there, with nothing
+        # drawn in pieces; edits on one tab still stay when another is opened, as none is read again)
+        for t_, show_ in shows.items():
+            if t_ == str(pf) and not pit:
+                continue
+            st["shown"].add(t_)
+            try:
+                show_()
+            except Exception:
+                pass
 
     def sub(*_):
         cur = pbook.select()
