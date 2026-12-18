@@ -2265,9 +2265,8 @@ TWEAKS = {
         ("gamecube_camera", None, "GameCube view: the field about 10% closer, as the GameCube version shows it", None),
         ("gamecube_bars", None, "GameCube bars: thin black bars above and below, as on a GameCube "
                                 "(made for 480, 4:3)", None),
-        ("sharp_pixels", None, "Low res pixels: drawn at the console's own low resolution (480, or 720 in Xbox 720p "
-                               "mode) with each pixel a blocky square, as a console on a TV. Not sharper: the render "
-                               "scale isn't used while it's on", None),
+        ("sharp_pixels", None, "Low res pixels: blocky, at the console's own 480 (720 in 720p mode); the render "
+                               "scale isn't used", None),
         ("console_lighting", "Stadium lighting",
          "Each console version has its own stadium lighting. The GameCube's drops the Xbox's second key light at some "
          "parks; the PS2's is dimmer, with fewer dugout lights and lighter shadows. The GameCube's and the PS2's need "
