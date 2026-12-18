@@ -6086,6 +6086,25 @@ def save_editor_tool(frm, root, tk, ttk):
 
     def xload():
         names = xclubs()
+        # (a save picked for the first time: your club on the left, as the game's own trade screen has it; a club
+        # picked after that stays while you're in the same save, trades and all)
+        try:
+            folder = saves[box.current()]["folder"] if box.current() >= 0 and saves else None
+        except Exception:
+            folder = None
+        if folder and st.get("x_folder") != folder:
+            st["x_folder"] = folder
+            try:
+                e, db_ = editor(), database()
+                user = e.save.get("user")
+                mine = next((i for i, f in enumerate(db_.franchises[:30]) if db_.org_of.get(f, f) == user or f == user),
+                            None) if user is not None and db_ else None
+            except Exception:
+                mine = None
+            if mine is not None and mine < len(names):
+                xsides[0]["club"].set(names[mine])
+                if xsides[1]["club"].get() in (names[mine], "") or xsides[1]["club"].get() not in names:
+                    xsides[1]["club"].set(names[1] if mine == 0 else names[0])
         for i, sd in enumerate(xsides):
             sd["box"].configure(values=names)
             if sd["club"].get() not in names and names:
