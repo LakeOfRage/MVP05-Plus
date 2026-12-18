@@ -6017,6 +6017,26 @@ def save_editor_tool(frm, root, tk, ttk):
     xfind.pack(side="left")
     xgo.pack(side="left", padx=(8, 0))  # (the two side by side)
 
+    def first_club(tab):
+        """your club's name the first time this tab sees the picked save (a dynasty's or owner mode's: the club the
+        save says you control), else None: a club picked after that stays while you're in the same save"""
+        try:
+            folder = saves[box.current()]["folder"] if box.current() >= 0 and saves else None
+        except Exception:
+            folder = None
+        if not folder or st.get("first_" + tab) == folder:
+            return None
+        st["first_" + tab] = folder
+        try:
+            e, db_ = editor(), database()
+            user = e.save.get("user")
+            if user is None or not db_:
+                return None
+            i = next((i for i, f in enumerate(db_.franchises[:30]) if db_.org_of.get(f, f) == user or f == user), None)
+            return db_.club(db_.franchises[i]) if i is not None else None
+        except Exception:
+            return None
+
     def xclubs():
         db_ = database()
         return [db_.club(k) for k in db_.franchises[:30]] if db_ else []
@@ -6086,25 +6106,12 @@ def save_editor_tool(frm, root, tk, ttk):
 
     def xload():
         names = xclubs()
-        # (a save picked for the first time: your club on the left, as the game's own trade screen has it; a club
-        # picked after that stays while you're in the same save, trades and all)
-        try:
-            folder = saves[box.current()]["folder"] if box.current() >= 0 and saves else None
-        except Exception:
-            folder = None
-        if folder and st.get("x_folder") != folder:
-            st["x_folder"] = folder
-            try:
-                e, db_ = editor(), database()
-                user = e.save.get("user")
-                mine = next((i for i, f in enumerate(db_.franchises[:30]) if db_.org_of.get(f, f) == user or f == user),
-                            None) if user is not None and db_ else None
-            except Exception:
-                mine = None
-            if mine is not None and mine < len(names):
-                xsides[0]["club"].set(names[mine])
-                if xsides[1]["club"].get() in (names[mine], "") or xsides[1]["club"].get() not in names:
-                    xsides[1]["club"].set(names[1] if mine == 0 else names[0])
+        # (a save picked for the first time: your club on the left, as the game's own trade screen has it)
+        mine = first_club("trade")
+        if mine in names:
+            xsides[0]["club"].set(mine)
+            if xsides[1]["club"].get() in (mine, "") or xsides[1]["club"].get() not in names:
+                xsides[1]["club"].set(names[1] if mine == names[0] else names[0])
         for i, sd in enumerate(xsides):
             sd["box"].configure(values=names)
             if sd["club"].get() not in names and names:
@@ -6564,6 +6571,9 @@ def save_editor_tool(frm, root, tk, ttk):
         old = {q: lst_.get(q) for q in ("order", "bench", "staff", "next", "club")}
         names = xclubs()
         lclub_box.configure(values=names)
+        mine = first_club("lineups")  # (your club, the first time a save is opened here)
+        if mine in names:
+            lclub.set(mine)
         if lclub.get() not in names and names:
             lclub.set(names[0])
         if lclub.get() not in names:
@@ -6945,6 +6955,9 @@ def save_editor_tool(frm, root, tk, ttk):
         say("")
         names = xclubs()
         fclub_box.configure(values=names)
+        mine = first_club("transactions")  # (your club, the first time a save is opened here)
+        if mine in names:
+            fclub.set(mine)
         if fclub.get() not in names and names:
             fclub.set(names[0])
         t = fq.get().strip().lower()
