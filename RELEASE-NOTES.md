@@ -51,7 +51,7 @@ The Dynasty Save Editor now opens roster and owner mode saves too, is renamed to
 - **Team chemistry's effect** (*Dynasty Adjustments*): how much your club's team chemistry changes its ratings in a game. The game's own is up to 7% either way; *Half* makes it 3.5%, *Strong* 10.5%, *Double* 14%, and *Off* turns it off. The game's own Team Chemistry Effect option has to be on for any of it.
 - **Happiness numbers** (*Dynasty Adjustments*): turns on EA's own debug lines on the Current Contract screen, each part of a player's happiness and the total, so you can check them in the game, and logs your club's team chemistry each day to happiness-log.csv beside the game.
 - **Settings save automatically:** *Display*, *Graphics*, *Audio* and *Dynasty Adjustments* now save as soon as you change something, so there's no Save button to forget.
-- **Low res pixels:** *Sharp pixels* is now called *Low res pixels*. It was being turned on for a sharper picture, when it does the opposite: it draws the game at the console's own low resolution (720 in Xbox 720p mode, otherwise 480). The Display settings now say when it's on and the render scale isn't being used.
+- **Low res pixels:** *Sharp pixels* is now called *Low res pixels*. It was being turned on for a sharper picture, when it does the opposite: it draws the game at 480p (720p in Xbox 720p mode). The Display settings now say when it's on and the render scale isn't being used.
 
 ## Fixed
 - **Players of the Month** counted full season totals when the schedule skipped a month (a short season).
