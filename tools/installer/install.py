@@ -4500,7 +4500,7 @@ def team_changer_tool(frm, root, tk, ttk, shared=None):
     import team_changer as TC
 
     ttk.Label(frm, foreground="#666", wraplength=540, justify="left", text=(
-        "Take control of another organization in a dynasty or owner mode. In the running game, save afterwards to "
+        "Change to another organization in a dynasty or owner mode. In the running game, save afterwards to "
         "keep it. Also in the game's Tools menu (F10).")).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, 8))
     how = tk.StringVar(value="game")
     ttk.Radiobutton(frm, variable=how, value="game", text="In the running game").grid(row=2, column=0, columnspan=3,
@@ -4519,7 +4519,7 @@ def team_changer_tool(frm, root, tk, ttk, shared=None):
     now.grid(row=4, column=1, columnspan=2, sticky="w", padx=10, pady=(8, 0))
     box = ttk.Combobox(frm, state="disabled", width=24, values=list(TC.ORGS))
     box.grid(row=5, column=0, sticky="w", pady=(10, 0))
-    take = ttk.Button(frm, text="Take control", state="disabled")
+    take = ttk.Button(frm, text="Change Team", state="disabled")
     take.grid(row=5, column=1, sticky="w", padx=10, pady=(10, 0))
     note = ttk.Label(frm, wraplength=540, justify="left")
     note.grid(row=6, column=0, columnspan=3, sticky="w", pady=(10, 0))
@@ -4766,7 +4766,7 @@ def payroll_tool(frm, root, tk, ttk, shared=None):
     bar = ttk.Frame(frm)
     bar.grid(row=7, column=0, columnspan=3, sticky="we", pady=(12, 0))
     save_b = ttk.Button(bar, text="Save budget", state="disabled")
-    save_b.pack(side="right")
+    save_b.pack(side="left")
     note = ttk.Label(frm, text="", wraplength=560, justify="left")
     note.grid(row=8, column=0, columnspan=3, sticky="w", pady=(6, 0))
     saves = []
@@ -5088,7 +5088,7 @@ def save_editor_tool(frm, root, tk, ttk):
     pbar = ttk.Frame(pf)
     pbar.grid(row=4, column=0, columnspan=2, sticky="we", pady=(8, 0))
     psave = ttk.Button(pbar, text="Save pitching", state="disabled")
-    psave.pack(side="right")
+    psave.pack(side="left")
 
     def pshow(*_):
         k = pchosen()
@@ -5185,8 +5185,10 @@ def save_editor_tool(frm, root, tk, ttk):
         row=7, column=0, columnspan=2, sticky="w", pady=(6, 0))
     abar = ttk.Frame(af)
     abar.grid(row=8, column=0, columnspan=2, sticky="we", pady=(8, 0))
-    asave = ttk.Button(abar, text="Save ratings", state="disabled")
-    asave.pack(side="right")
+    abar2 = ttk.Frame(af)  # (Save ratings on its own line, under Export all ratings)
+    abar2.grid(row=9, column=0, columnspan=2, sticky="w", pady=(8, 0))
+    asave = ttk.Button(abar2, text="Save ratings", state="disabled")
+    asave.pack(side="left")
 
     def club_name(i):
         db_ = database()
@@ -5317,7 +5319,7 @@ def save_editor_tool(frm, root, tk, ttk):
     nbar = ttk.Frame(nf)
     nbar.grid(row=3, column=0, columnspan=2, sticky="we", pady=(8, 0))
     nsave = ttk.Button(nbar, text="Save player info", state="disabled")
-    nsave.pack(side="right")
+    nsave.pack(side="left")
 
     def hurt_text(inj):
         if not inj:
@@ -5501,7 +5503,7 @@ def save_editor_tool(frm, root, tk, ttk):
     cbar = ttk.Frame(cf)
     cbar.grid(row=5, column=0, columnspan=2, sticky="we", pady=(8, 0))
     csave = ttk.Button(cbar, text="Save contract", state="disabled")
-    csave.pack(side="right")
+    csave.pack(side="left")
 
     def cshow(*_):
         k = cchosen()
@@ -6395,9 +6397,9 @@ def save_editor_tool(frm, root, tk, ttk):
     dbar.grid(row=3, column=0, columnspan=2, sticky="we", pady=(6, 0))
     ttk.Label(dbar, foreground="#666", text="Ratings show as the game shows them (0-99). Each spray chart's "
               "directions make 100%, and so do its home runs, fly balls, line drives and grounders.",
-              wraplength=440, justify="left").pack(side="left")
+              wraplength=440, justify="left").pack(side="top", anchor="w")
     dsave = ttk.Button(dbar, text="Save details", state="disabled")
-    dsave.pack(side="right")
+    dsave.pack(side="top", anchor="w", pady=(8, 0))
 
     def dshow(*_):
         k = dchosen()
@@ -6887,8 +6889,8 @@ def save_editor_tool(frm, root, tk, ttk):
     fbar.grid(row=3, column=0, columnspan=2, sticky="we", pady=(8, 0))
     ttk.Label(fbar, foreground="#666", text="Click a column to sort; double-click a player for his card.").pack(
         side="left")
-    fgo = ttk.Button(fbar, text="Sign", state="disabled")
-    fgo.pack(side="right")
+    fgo = ttk.Button(fright, text="Sign", state="disabled")  # (under the contract; Call up in that mode)
+    fgo.grid(row=3, column=1, sticky="w", padx=(8, 0), pady=(10, 0))
     fst = dict(fas=[], rel=[])
 
     def fpos(e, k):
@@ -6993,7 +6995,7 @@ def save_editor_tool(frm, root, tk, ttk):
     book.add(rf, text="Retired Players")
     rf.columnconfigure(1, weight=1)
     ttk.Label(rf, foreground="#666", wraplength=540, justify="left", text=(
-        "Bring a retired player back as a free agent, as an earlier copy of this save had him. He replaces one of "
+        "Restore a retired player as a free agent, as an earlier copy of this save had him. He replaces one of "
         "the weakest unsigned free agents.")).grid(
         row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
     ttk.Label(rf, text="From").grid(row=1, column=0, sticky="w")
@@ -7015,8 +7017,8 @@ def save_editor_tool(frm, root, tk, ttk):
     rlist.grid(row=3, column=1, sticky="w", padx=(10, 0), pady=4)
     rbar = ttk.Frame(rf)
     rbar.grid(row=4, column=0, columnspan=2, sticky="we", pady=(8, 0))
-    rgo = ttk.Button(rbar, text="Bring him back", state="disabled")
-    rgo.pack(side="right")
+    rgo = ttk.Button(rbar, text="Restore Player", state="disabled")
+    rgo.pack(side="left")
     sources = []
 
     def load_sources():
@@ -7042,7 +7044,7 @@ def save_editor_tool(frm, root, tk, ttk):
         st["retired"] = []
         rgo.configure(state="disabled")
         if frombox.current() < 0 or not sources:
-            return say("Pick the earlier copy to bring him back from.", "#a33")
+            return say("Pick the earlier copy to restore him from.", "#a33")
         try:
             e, old = editor(), E.open_save(sources[frombox.current()][1])
         except Exception as ex:
