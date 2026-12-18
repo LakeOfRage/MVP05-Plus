@@ -6355,17 +6355,18 @@ def save_editor_tool(frm, root, tk, ttk):
     lcols = ttk.Frame(lf)
     lcols.grid(row=1, column=0, columnspan=2, sticky="nw", pady=(8, 0))
     ttk.Label(lcols, text="Batting order").grid(row=0, column=0, sticky="w")
-    ltree = ttk.Treeview(lcols, columns=("n", "player", "pos", "ovr", "mood"), show="headings", height=9,
+    ltree = ttk.Treeview(lcols, columns=("n", "player", "pos", "ovr", "energy", "mood"), show="headings", height=9,
                          selectmode="browse")
     for c_, t_, w_ in (("n", "#", 28), ("player", "Player", 160), ("pos", "Pos", 40), ("ovr", "OVR", 44),
-                       ("mood", "Mood", 46)):
+                       ("energy", "Energy", 54), ("mood", "Mood", 46)):
         ltree.heading(c_, text=t_)
         ltree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
     ltree.grid(row=1, column=0, sticky="w")
     ttk.Label(lcols, text="Bench").grid(row=2, column=0, sticky="w", pady=(6, 0))
-    btree = ttk.Treeview(lcols, columns=("player", "pos", "ovr", "mood"), show="headings", height=4,
+    btree = ttk.Treeview(lcols, columns=("player", "pos", "ovr", "energy", "mood"), show="headings", height=4,
                          selectmode="browse")
-    for c_, t_, w_ in (("player", "Player", 188), ("pos", "Pos", 40), ("ovr", "OVR", 44), ("mood", "Mood", 46)):
+    for c_, t_, w_ in (("player", "Player", 188), ("pos", "Pos", 40), ("ovr", "OVR", 44), ("energy", "Energy", 54),
+                       ("mood", "Mood", 46)):
         btree.heading(c_, text=t_)
         btree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
     btree.grid(row=3, column=0, sticky="w")
@@ -6380,11 +6381,11 @@ def save_editor_tool(frm, root, tk, ttk):
     # (the staff beside the lineup in one grid: its list as tall as the order and the bench together, both rows of
     # buttons on one line)
     ttk.Label(lcols, text="Pitching staff").grid(row=0, column=1, sticky="w", padx=(40, 0))
-    stree = ttk.Treeview(lcols, columns=("role", "player", "next", "ovr", "energy", "mood"), show="headings",
-                         height=10, selectmode="browse")
-    # (Energy: his stamina left against his stamina rating, the game's energy bar)
+    stree = ttk.Treeview(lcols, columns=("role", "player", "next", "ovr", "energy", "stamina", "mood"),
+                         show="headings", height=10, selectmode="browse")
+    # (Energy: every player's energy level, 100 rested; Stamina: a pitcher's stamina left against his rating)
     for c_, t_, w_ in (("role", "Role", 46), ("player", "Pitcher", 160), ("next", "", 72), ("ovr", "OVR", 44),
-                       ("energy", "Energy", 62), ("mood", "Mood", 46)):
+                       ("energy", "Energy", 54), ("stamina", "Stamina", 62), ("mood", "Mood", 46)):
         stree.heading(c_, text=t_)
         stree.column(c_, width=w_, stretch=False, anchor="w" if c_ == "player" else "center")
     stree.grid(row=1, column=1, rowspan=3, sticky="nsw", padx=(40, 0))
@@ -6406,18 +6407,21 @@ def save_editor_tool(frm, root, tk, ttk):
         mood = lst_.get("mood") or {}
         ovr = lst_.get("ovr") or {}
         energy = lst_.get("energy") or {}
+        stam = lst_.get("stamina") or {}
         for i, (k, pos) in enumerate(lst_["order"]):
             ltree.insert("", "end", iid=str(i), values=(i + 1, PTEXT if pos == "P" else lst_["names"].get(k, "?"), pos,
                                                          "" if pos == "P" else ovr.get(k, ""),
+                                                         "" if pos == "P" else energy.get(k, ""),
                                                          "" if pos == "P" else mood.get(k, "")))
         for i, k in enumerate(lst_["bench"]):
             btree.insert("", "end", iid=str(i), values=(lst_["names"].get(k, "?"), lst_["pos"].get(k, ""),
-                                                         ovr.get(k, ""), mood.get(k, "")))
+                                                         ovr.get(k, ""), energy.get(k, ""), mood.get(k, "")))
         for i, (role, k) in enumerate(lst_["staff"]):
             stree.insert("", "end", iid=str(i), values=(role, lst_["names"].get(k, "?") if k else "(open)",
                                                          NEXT if k and role.startswith("SP") and k == lst_["next"]
                                                          else "", ovr.get(k, "") if k else "",
-                                                         energy.get(k, "") if k else "", mood.get(k, "") if k else ""))
+                                                         energy.get(k, "") if k else "", stam.get(k, "") if k else "",
+                                                         mood.get(k, "") if k else ""))
         snextb.configure(state="disabled")
 
     def lfill(*_, keep=None):
@@ -6451,20 +6455,21 @@ def save_editor_tool(frm, root, tk, ttk):
         placed = {k for _, k in staff if k}
         staff += [["—", k] for k in sorted((k for k in keys if pit[k] and k not in placed), key=e.name)]
         sp = L["roles"]["SP"]
-        ovr_, energy_ = {}, {}
+        ovr_, energy_, stam_ = {}, {}, {}
         for k in keys:
             try:
                 ovr_[k] = pfacts(e, k)[0]
+                energy_[k] = e.energy(k)
             except Exception:
                 pass
             if pit[k]:
                 try:
                     pp = e.pitches(k)
-                    energy_[k] = f"{pp['current']}/{pp['stamina']}"
+                    stam_[k] = f"{pp['current']}/{pp['stamina']}"
                 except Exception:
                     pass
         lst_.update(keys=keys, names={k: e.name(k) for k in keys}, pos=prim, pit=pit, club=club, which=which,
-                    ovr=ovr_, energy=energy_,
+                    ovr=ovr_, energy=energy_, stamina=stam_,
                     order=order, bench=sorted((k for k in keys if not pit[k] and k not in used), key=e.name),
                     staff=staff, next=sp[L["next"]] if sp else None)
         try:  # (each player's happiness and the club's chemistry, as the game works them out)

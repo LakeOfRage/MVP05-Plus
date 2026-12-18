@@ -1496,6 +1496,12 @@ class Editor:
         stars = self.save.get("stars") or {}
         return N.chemistry([(h, stars.get(k, 0)) for k, h in moods.items()]), moods
 
+    def energy(self, k):
+        """his energy level 0-100 (the record's field 0x1D, playerattrib_energylevel: the player attributes' names,
+        last first, are the record's fields in order); 100 rested. Every player has one: an everyday player's runs
+        low (91-94 in a season, a catcher's lower), a bench player's stays 100"""
+        return _fields(_record(self.x, self._row(k))[1])["f1D"]
+
     def deal_feelings(self, k):
         """how he felt about his deal when he signed it (f34 pay, f35 years, f36 role: N.contract_part), and its
         points out of 25"""

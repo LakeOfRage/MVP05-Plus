@@ -465,6 +465,11 @@ all): four parts, individual, team, role and contract, each scored out of 25 (24
   many as he asked, 4; 0 fewer, 0), f36 the promised role against the one he'd take (2 the same; each step bigger
   +1, smaller -1, 0-4 points; 9-12 give 8-24 but aren't set there). Most players are 2, 2, 2 (23); the screens'
   "vastly underpaid" (Webb) is 0, 0, 2.
+- The player record's fields by the game's own names: the playerattrib_ strings (0x59DDAC on, last first) are
+  fields 0x00-0x36 in order (0x05 primary_position, 0x16 starpower, 0x18 salary, 0x1B personality, 0x1E injurytype
+  and 0x34-0x36 the contract adjustments, as already found). So 0x1C is playedtoday and 0x1D energylevel, 0-100,
+  100 rested: everyday players 91-94 in a season, a starting catcher 70, bench players 100. Pitchers have it too,
+  apart from their stamina left (the pitching record's bits 167-173). `Editor.energy`.
 - In a contract talk (0x462C35) the role a player asks for is capped at his status while he's under contract.
 - Team chemistry (0x474FB0): the club's players' happiness, each counted by (star level + 1)^2 (his field 0x16, f16:
   a 5-star counts 25 times a 1-star); 70 with no players. It's EA's "Team Chemistry". It matters in games (0x1B5940,
