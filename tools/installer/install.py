@@ -6125,10 +6125,12 @@ def save_editor_tool(frm, root, tk, ttk):
             w_.destroy()
         r_ = 0
         if rows:
-            for c_, h_ in enumerate(heads):
+            money = any(row[2] for row in rows)  # (a roster save has no payrolls: no columns for them)
+            for c_, h_ in enumerate(heads if money else heads[:2]):
                 ttk.Label(xjudge, text=h_, foreground="#666").grid(row=0, column=c_, sticky="w", padx=(0, 24))
             for r_, (club_, cpu_, pay_, bud_, col_) in enumerate(rows, 1):
-                for c_, (t_, fg_) in enumerate(((club_, "#333"), cpu_, (pay_, col_), (bud_, "#333"))):
+                cells = ((club_, "#333"), cpu_, (pay_, col_), (bud_, "#333"))
+                for c_, (t_, fg_) in enumerate(cells if money else cells[:2]):
                     ttk.Label(xjudge, text=t_, foreground=fg_).grid(row=r_, column=c_, sticky="w", padx=(0, 24))
         for i_, (t_, fg_) in enumerate(notes):
             ttk.Label(xjudge, text=t_, foreground=fg_, wraplength=760, justify="left").grid(
