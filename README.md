@@ -1,6 +1,6 @@
 # MVP05-Plus
 
-MVP Baseball 2005 on Windows, and on SteamOS (Linux) through Proton, built on [Mad Dog's](#credits) PC port of the Original Xbox game. spy_jam's MVP05-Plus keeps Xbox controller support and adds GameCube and PlayStation controller support with full control layouts and button labels. Includes a launcher for easy installation, save imports/exports, season schedules and a schedule creator, tools, save backups, display settings and updates, plus mods, custom soundtracks, game tweaks and League News.
+MVP Baseball 2005 on Windows, and on SteamOS (Linux) through Proton, built on [Mad Dog's](#credits) PC port of the Original Xbox game. spy_jam's MVP05-Plus keeps Xbox controller support and adds GameCube and PlayStation controller support with full control layouts and button labels. Includes a launcher for easy installation, a save editor, save imports/exports, season schedules and a schedule creator, tools, save backups, display settings and updates, plus mods, custom soundtracks, game tweaks and League News.
 
 > **Downloading to play?** Get the zip from [Releases](https://github.com/spy-jam/mvp05-plus/releases). GitHub's green *Code → Download ZIP* button gives you the source code, which has no Launcher and needs Visual Studio to build.
 
@@ -11,6 +11,7 @@ MVP Baseball 2005 on Windows, and on SteamOS (Linux) through Proton, built on [M
 * **GameCube controllers** through a Wii U / Switch adapter: all 4 ports and rumble, with the GameCube release's full control layout, stick deadzones, C-stick and analog trigger handling.
 * **PlayStation controllers** with the PS2 release's full control layout and stick handling, analog button pressure and rumble.
 * **Button art to match your controller**: GameCube or PS2 buttons in menus and in-game, made from your own discs (optional).
+* **Dynasty/Roster/Owner Save Editor**: trades with the CPU's own answer and a Trade Finder, free agents, call-ups and send-downs, lineups and the pitching staff, created players, contracts and happiness, ratings, pitches, positions, player info and looks, injuries, retired players brought back, payroll budgets, an owner's books and the team you control. Works on dynasties, owner modes and roster saves, and backs up the save first.
 * **Import and export saves**: rosters, dynasties and owner modes to and from the PS2, GameCube, PC and Xbox versions of MVP 2005, straight from and onto PCSX2 and Dolphin memory cards too.
 * **Custom season schedules**: the real 2005 season, or its 162 games shuffled each time you play. Create your own at any length, or import one. A 64-game season made for MVP05-Plus balances division, league and interleague games, and basic 60, 30 and 15-game schedules are included. Shorter seasons end on their own and go on to the playoffs.
 * **MVP05-Plus Launcher**: install from your discs, launch the game, import and restore saves, pick the season schedule, run the tools, adjust display settings, and update MVP05-Plus.
@@ -21,7 +22,7 @@ MVP Baseball 2005 on Windows, and on SteamOS (Linux) through Proton, built on [M
 * **Game Tweaks**: optional changes to how the game plays, like pitchers' rest, injury length and player aging. All are off by default.
 * **Fixes**: a shader cache to prevent mid-game stutter, SteamOS support through Proton, and a fix for a crash during stolen bases, found while testing the original recomp.
 * **Save backups**: a full save backup menu in the Launcher. Your saves are backed up automatically when the game starts, keeping the latest 30 backups by default, and you can view and restore them in the Launcher.
-* **Tools**: extra tools for your seasons and saves, in the Launcher's Tools tab and in the game (F10, or hold Back + Start / Z + Start). The Dynasty/Roster/Owner Save Editor (ratings, pitches, positions, player info and names, details and looks, lineups and the pitching staff, trades, free agents, call-ups, contracts, injuries, retired players brought back, payroll budget and the team you control), a Playoffs Editor and a Standings Projector.
+* **Tools**: the Save Editor, a Playoffs Editor and a Standings Projector, in the Launcher's Tools tab, and the budget, team changer, Playoffs Editor and Standings Projector in the game too (F10, or hold Back + Start / Z + Start).
 
 ## Compatible controllers
 
