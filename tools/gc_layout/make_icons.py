@@ -21,7 +21,8 @@ What it changes (the game looks these up by name, the same names on both release
       have them).
   data/frontend/ingame.big  the in-game layouts. Both releases ship the same files, with a visibility flag per
       platform on each element: the Xbox groups take the GameCube groups' places where they differ on screen
-      (Select Controller, the fifth pitch's label, the help bar), the cutoff prompt shows R, argue and charge the mound show B.
+      (Select Controller, the fifth pitch's label and stamina meter, the help bar, Pitch History's C stick arrows),
+      the cutoff prompt shows R, argue and charge the mound show B.
   data/frontend/minigame.big  the mini game layouts (the same file on every release), every screen as the GameCube
       draws it: the help bar, the pitch slots' colours and the fifth pitch at the top right, the fielding HUD's
       pitch arrows, Select Controller's pads, Press Start, the cutoff prompt, Rumble for Vibration.
@@ -276,14 +277,20 @@ def main():
     # and 72x55); its pads draw gpa2, the GameCube pad as gpad also is
     n = 'fes_ingamecontrolmenu.fel'
     feln[n] = adopt(fel_get(n), b'GCCONTROLLER', b'XBOXCONTROLLER').replace(b'gpad,gpad,', b'gpa2,gpa2,')
-    # pitch select: the fifth pitch's label at the top right, as on the GameCube (its group OTHER)
+    # pitch select: the fifth pitch's label at the top right, as on the GameCube (its group OTHER). Pitch History
+    # (Hitter's Eye): the arrows for the last and next at-bat are the GameCube's C stick on both sides (its group
+    # GC, bu06, which holds the C stick picture), not the Xbox's L and R triggers (NOTGC, bu04 and bu05): the
+    # GameCube's control table moves them to C left and C right
     for n in ('fes_hudleft.fel', 'fes_hudright.fel'):
-        feln[n] = adopt(fel_get(n), b'OTHER', b'XBOX', parent=b'RIGHTSHLDR')
+        feln[n] = adopt(adopt(fel_get(n), b'OTHER', b'XBOX', parent=b'RIGHTSHLDR'), b'GC', b'NOTGC', parent=b'NEXT')
     # the in-game help bar (pause menu, bullpen): the GameCube's places, the START icon further left and the text
     # further right of A, B, X and Y. The GameCube sheet has B in bu03 and X in bu01, the menus' Xbox slots the
     # other way round, so the copied icon lists swap them back.
     for n in ('fes_navbar.fel', 'fes_ingamebullpen.fel'):
         feln[n] = adopt(fel_get(n), b'NAVGROUPGC', b'NAVGROUPXBOX', swap=[(b'SE:bu01', b'SE:bu03')])
+    # bullpen: the fifth pitch's stamina meter where the GameCube has it, beside its fifth pitch at the top right
+    # (the pitch select diamonds are the GameCube's, as in the HUDs above)
+    feln['fes_ingamebullpen.fel'] = adopt(feln['fes_ingamebullpen.fel'], b'OTHER', b'XBOX', parent=b'PITCH5')
     # replay: the camera name on its black strip at the right, and SHOW with the GameCube's button for it (Y, bu02;
     # the Xbox's is Black)
     # (SHOW starts hidden as on the Xbox; the Xbox code shows it with the panel hidden)
