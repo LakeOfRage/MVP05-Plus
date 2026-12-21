@@ -954,3 +954,20 @@ X86_FUNC(sub_002F8D00) {
     __imp__sub_002F8D00(ctx, base);
     RunToolRequests(ctx);
 }
+
+// Starting count (experimental, untested). 0x19C470 zeroes the count in the game's state data (thiscall, ecx = that
+// data): balls +0x1C9B, strikes +0x1C9A, pitches +0x1C9C, fouls +0x1C9D. It is reached from the next-batter routine
+// (0xC5640) and from 0xCC340. After the original runs, every new batter starts at this count instead of 0-0.
+// Found by reading the code only; see the "Ball and strike code" section of the MVP 2005 file reference.
+namespace {
+constexpr uint8_t kStartBalls = 2;
+constexpr uint8_t kStartStrikes = 1;
+}  // namespace
+X86_EXTERN_FUNC(__imp__sub_0019C470);
+X86_FUNC(sub_0019C470) {
+    __imp__sub_0019C470(ctx, base);
+    if (ctx.ecx) {
+        *static_cast<uint8_t*>(kernel::HostPtr(ctx.ecx + 0x1C9B)) = kStartBalls;
+        *static_cast<uint8_t*>(kernel::HostPtr(ctx.ecx + 0x1C9A)) = kStartStrikes;
+    }
+}
