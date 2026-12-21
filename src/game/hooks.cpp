@@ -971,3 +971,37 @@ X86_FUNC(sub_0019C470) {
         *static_cast<uint8_t*>(kernel::HostPtr(ctx.ecx + 0x1C9A)) = kStartStrikes;
     }
 }
+
+// First batter of a half-inning and of the game. 0x19C470 only runs when the batting order advances, so the batter
+// who starts a half-inning is cleared elsewhere, by the handlers for two game events (thiscall on the game manager,
+// whose [+0x14] is the state data): 0x1AAB10 (event 0x2D) and 0x1AABB0 (event 0x34: if the game isn't over, it zeroes
+// the count and outs and flips the batting side). 0x1C15C0 resets the whole state at the start of a game (ecx is the
+// state data). The count is only set when all four counters are zero afterwards, so a handler that left a count in
+// progress alone (for example the game is over) is not touched. Experimental, untested.
+namespace {
+void StartCountIfCleared(uint32_t data) {
+    if (!InHeap(data, 0x1CA0)) return;
+    uint8_t* s = static_cast<uint8_t*>(kernel::HostPtr(data));
+    if (s[0x1C9A] || s[0x1C9B] || s[0x1C9C] || s[0x1C9D]) return;
+    s[0x1C9B] = kStartBalls;
+    s[0x1C9A] = kStartStrikes;
+}
+}  // namespace
+X86_EXTERN_FUNC(__imp__sub_001AAB10);
+X86_FUNC(sub_001AAB10) {
+    uint32_t manager = ctx.ecx;  // the original changes ecx
+    __imp__sub_001AAB10(ctx, base);
+    if (manager) StartCountIfCleared(kernel::R32(manager + 0x14));
+}
+X86_EXTERN_FUNC(__imp__sub_001AABB0);
+X86_FUNC(sub_001AABB0) {
+    uint32_t manager = ctx.ecx;
+    __imp__sub_001AABB0(ctx, base);
+    if (manager) StartCountIfCleared(kernel::R32(manager + 0x14));
+}
+X86_EXTERN_FUNC(__imp__sub_001C15C0);
+X86_FUNC(sub_001C15C0) {
+    uint32_t data = ctx.ecx;
+    __imp__sub_001C15C0(ctx, base);
+    StartCountIfCleared(data);
+}
