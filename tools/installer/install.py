@@ -2254,8 +2254,8 @@ def fit_to_tab(nb, min_tab=None):
 
 
 # Game Tweaks, by group (Dynasty a page in the Tools tab, Graphics a window from Settings): (key in
-# mvp05-settings.toml, title, explanation, {choice: value}) for a dropdown, or (key, None, text, None) for a
-# checkbox. The first choice is the game's own (what an unset key means).
+# mvp05-settings.toml, title, explanation, {choice: value}) for a dropdown, (key, None, text, None) for a
+# checkbox, or (key, title, explanation, ((label, bit), ...)) for a row of checkboxes saved as one number. The first choice is the game's own (what an unset key means).
 TWEAKS = {
     "Graphics": [
         ("player_full_detail", None, "More detail: umpires and fielders away from the play get the game's "
@@ -2293,6 +2293,10 @@ TWEAKS = {
           "Five-man rotation (50%): starters ready after about 4 days": 50,
           "A little slower (75%): starters ready after about 3 days": 75,
           "MVP 05 Default (100%): starters ready after about 2 days": 100}),
+        ("stretch_roles", "Always pitches from stretch (select):",
+         "Pitchers with a checked role never use a windup, in every game, the computer's teams included. By default, "
+         "only setup men and closers. An unchecked role still pitches from the stretch when the game otherwise would.",
+         (("SP", 1), ("MRP", 2), ("LRP", 4), ("SU", 8), ("CL", 16))),
         ("injury_length", "Injury length",
          "How long injured players stay out in a dynasty. By default, most injuries last a few days to a few weeks "
          "and the worst ones months. How often players get hurt is set by the game's own Injury sliders.",
@@ -2400,6 +2404,9 @@ TWEAKS = {
 CHECK_DEFAULTS = {"player_full_detail": True}  # checkboxes on by default (the others are off)
 
 
+MASK_DEFAULTS = {"stretch_roles": 24}  # rows of checkboxes: the game's own boxes checked (SU and CL)
+
+
 def default_choice(choices):
     """The value of a setting's MVP 05 Default choice (the first, if none is named that)."""
     return next((v for k, v in choices.items() if k.startswith("MVP 05 Default")), list(choices.values())[0])
@@ -2421,6 +2428,30 @@ def tweak_controls(parent, items, saved, tk, ttk, row=0, width=58, about=None, o
             on_change()
     r = row
     for key, title, text, choices in items:
+        if isinstance(choices, tuple):
+            name = ttk.Label(parent, text=title)
+            row_ = ttk.Frame(parent)
+            if about:
+                name.grid(row=r, column=0, sticky="w", pady=3)
+                row_.grid(row=r, column=1, sticky="w", padx=(14, 0), pady=3)
+                r += 1
+            else:
+                name.grid(row=r, column=0, columnspan=3, sticky="w")
+                row_.grid(row=r + 1, column=0, columnspan=3, sticky="w")
+                r += 2
+            ticks = []
+            for label, bit in choices:
+                tick = tk.BooleanVar()
+                w = ttk.Checkbutton(row_, text=label, variable=tick)
+                w.pack(side="left", padx=(0, 10))
+                if about:
+                    for event in ("<Enter>", "<FocusIn>"):
+                        w.bind(event, lambda _, title=title, text=text: about(title, text), add="+")
+                ticks.append((bit, tick))
+            if about:
+                name.bind("<Enter>", lambda _, title=title, text=text: about(title, text), add="+")
+            controls.append((key, None, ticks))
+            continue
         if choices is not None and about:
             name = ttk.Label(parent, text=title)
             name.grid(row=r, column=0, sticky="w", pady=3)
@@ -2452,8 +2483,9 @@ def tweak_controls(parent, items, saved, tk, ttk, row=0, width=58, about=None, o
         r += 3
         controls.append((key, var, (dict(choices), box)))
 
-    for _, var, _c in controls:
-        var.trace_add("write", changed)
+    for _, var, c in controls:
+        for v in ([var] if var else [tick for _, tick in c]):
+            v.trace_add("write", changed)
 
     saved_now = dict(saved)
 
@@ -2468,6 +2500,12 @@ def tweak_controls(parent, items, saved, tk, ttk, row=0, width=58, about=None, o
 
     def _load(saved):
         for key, var, c in controls:
+            if var is None:  # a row of checkboxes
+                mask = saved.get(key, MASK_DEFAULTS[key])
+                mask = mask if isinstance(mask, int) and not isinstance(mask, bool) else MASK_DEFAULTS[key]
+                for bit, tick in c:
+                    tick.set(bool(mask & bit))
+                continue
             if c is None:
                 var.set(saved.get(key, CHECK_DEFAULTS.get(key, False)) is True)
                 continue
@@ -2487,7 +2525,8 @@ def tweak_controls(parent, items, saved, tk, ttk, row=0, width=58, about=None, o
             var.set(name)
 
     def values():
-        out = {key: (var.get() if c is None else c[0].get(var.get(), default_choice(c[0])))
+        out = {key: (sum(bit for bit, tick in c if tick.get()) if var is None else
+                     var.get() if c is None else c[0].get(var.get(), default_choice(c[0])))
                for key, var, c in controls}
         for key in custom:  # (custom is saved by its window, with its numbers: not by picking it)
             if out.get(key) == 0 and saved_now.get(key) != 0:

@@ -36,6 +36,7 @@ season_games = 162
 pitcher_recovery = 100
 # How long injured players are out in a dynasty, as a percent of the game's own lengths (100: as the game).
 injury_length = 100
+stretch_roles = 24  # roles that always pitch from the stretch, added up: SP 1, MRP 2, LRP 4, SU 8, CL 16
 # The Xbox's RAM in MB: 64 (as the console) or 128, which grows the game's heap from 41 MB to 97 MB for mods that
 # load more than the Xbox could hold.
 memory_mb = 64

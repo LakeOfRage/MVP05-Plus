@@ -37,6 +37,7 @@ uint32_t g_injury_length = 100;
 uint32_t g_playing_time_hitters = 100, g_playing_time_pitchers = 100;
 uint32_t g_pt_custom[8] = {};
 uint32_t g_playing_time_closers = 20;
+uint32_t g_stretch_roles = 24;  // SU and CL, as the game
 bool g_happiness_debug = false;
 uint32_t g_chemistry_effect = 100;
 uint32_t g_memory_mb = 64;

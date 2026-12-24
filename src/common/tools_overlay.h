@@ -14,6 +14,7 @@ extern uint32_t g_pt_custom[8];  // custom playing time: hitters' four (hundredt
 extern uint32_t g_chemistry_effect;  // percent of team chemistry's effect in games (100 the game's; hooks.cpp)
 extern bool g_happiness_debug;  // EA's happiness debug lines on the Current Contract screen and the daily chemistry log (hooks.cpp)
 extern uint32_t g_playing_time_closers;  // save chances a game a Closer needs, hundredths (20: as the game; hooks.cpp)
+extern uint32_t g_stretch_roles;  // roles that always pitch from the stretch: SP 1, MRP 2, LRP 4, SU 8, CL 16 (hooks.cpp)
 extern uint32_t g_injury_length;  // percent of the game's own injury lengths in a dynasty (100: as the game)
 extern uint32_t g_memory_mb;  // the Xbox's RAM: 64 (as the console) or 128, with the game's heap grown to match
 extern uint32_t g_rain;  // 0 the game's own (rain at SBC Park, Safeco at night), 1 at every outdoor park, 2 in every game
