@@ -42,6 +42,7 @@ uint32_t g_chemistry_effect = 100;
 uint32_t g_memory_mb = 64;
 bool g_player_full_detail = true;  // on unless the settings say false
 uint32_t g_rain = 0;
+uint32_t g_start_count = 0;
 bool g_daylight_parks = false;
 bool g_gamecube_camera = false;
 uint32_t g_console_lighting = 0;

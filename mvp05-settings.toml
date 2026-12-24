@@ -60,6 +60,9 @@ gamecube_stereo = false
 # The stadium lighting: 0 the Xbox's, 1 the GameCube version's, 2 the PS2 version's (their light sets, from
 # gamecube\datafile.big or ps2\datafile.big, which the Launcher keeps when it reads that disc for the button art).
 console_lighting = 0
+# The count each batter starts with, as balls * 10 + strikes: 0 is 0-0 as the game, 21 is 2 balls and 1 strike, 32 a full
+# count. A walk or a strikeout comes sooner; the rest of the at bat plays as usual. The Launcher's Gameplay window sets it.
+start_count = 0
 # Rain: 0 as the game (showers in some games at SBC Park, and at Safeco Field at night), 1 the same at every
 # outdoor park, 2 rain in every game.
 rain = 0

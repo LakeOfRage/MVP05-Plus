@@ -54,6 +54,7 @@ const app::GameInfo app::kGame = {
                 {"sharp_pixels", &tools::g_sharp_pixels, nullptr},  // drawn at 480, its pixels shown crisp
                 {"gamecube_loudness", &tools::g_gamecube_loudness, nullptr},  // the GameCube version's loudness
                 {"gamecube_stereo", &tools::g_gamecube_stereo, nullptr},  // and its narrower stereo
+                {"start_count", nullptr, &tools::g_start_count},  // balls * 10 + strikes each batter starts with (0: 0-0)
                 {"rain", nullptr, &tools::g_rain},  // 1: the game's rain at every outdoor park, 2: in every game  // EA's depth of field, off on the Xbox
                 {"dev_speed", nullptr, &tools::g_dev_speed},  // dynasty data tweaks (dynasty_data.cpp)
                 {"aging", nullptr, &tools::g_aging},

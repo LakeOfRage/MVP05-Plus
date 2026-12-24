@@ -2278,6 +2278,23 @@ TWEAKS = {
           "Showers at every outdoor park, about 2 games in 9": 1,
           "Rain in every game, at every outdoor park": 2}),
     ],
+    "Gameplay": [
+        ("start_count", "Starting count",
+         "The count every batter starts with, the first batter of an inning and the game too. A walk or a strikeout "
+         "comes sooner, so games move along faster; the rest of the at bat plays as usual. Experimental.",
+         {"MVP 05 Default: 0 balls, 0 strikes": 0,
+          "1 ball, 0 strikes": 10,
+          "0 balls, 1 strike": 1,
+          "1 ball, 1 strike": 11,
+          "2 balls, 0 strikes": 20,
+          "2 balls, 1 strike: quicker at bats": 21,
+          "0 balls, 2 strikes": 2,
+          "1 ball, 2 strikes": 12,
+          "2 balls, 2 strikes": 22,
+          "3 balls, 0 strikes": 30,
+          "3 balls, 1 strike": 31,
+          "Full count: 3 balls, 2 strikes": 32}),
+    ],
     # each list from the least to the most, MVP 05 Default where it falls
     "Audio": [
         ("gamecube_loudness", None, "GameCube loudness: as loud as the GameCube version (the Xbox plays its sounds "
@@ -2642,7 +2659,7 @@ def playing_time_window(parent, root, tk, ttk, key, saved_cb, cancel_cb):
 
 
 def tweaks_window(parent, root, tk, ttk, group="Graphics", saved=None):
-    """Graphics or Audio (TWEAKS[group]), a window from the Settings tab. Saved as they're changed; used at the game's
+    """Graphics, Audio or Gameplay (TWEAKS[group]), a window from the Settings tab. Saved as they're changed; used at the game's
     next start."""
     import settings as ST
     w = parent.winfo_toplevel()
@@ -3002,7 +3019,9 @@ def settings_tab(tabs, root, tk, ttk):
                if os.name == "nt" else None).pack(side="left")
     ttk.Button(bar, text="Graphics...", command=lambda: tweaks_window(frm, root, tk, ttk, "Graphics", sharp_note)).pack(
         side="left", padx=6)
-    ttk.Button(bar, text="Audio...", command=lambda: tweaks_window(frm, root, tk, ttk, "Audio")).pack(side="left")
+    ttk.Button(bar, text="Audio...", command=lambda: tweaks_window(frm, root, tk, ttk, "Audio")).pack(
+        side="left", padx=(0, 6))
+    ttk.Button(bar, text="Gameplay...", command=lambda: tweaks_window(frm, root, tk, ttk, "Gameplay")).pack(side="left")
     load()
 
 
