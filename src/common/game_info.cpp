@@ -31,6 +31,7 @@ const app::GameInfo app::kGame = {
                 {"unlock_all", &tools::g_unlock_all, nullptr},  // Unlock everything for whoever signs in
                 {"season_games", nullptr, &tools::g_season_games},  // the schedule's length, used if schedule.big can't be counted
                 {"pitcher_recovery", nullptr, &tools::g_pitcher_recovery},  // % of the game's daily stamina recovery
+                {"stretch_roles", nullptr, &tools::g_stretch_roles},  // roles that always pitch from the stretch (bits)
                 {"injury_length", nullptr, &tools::g_injury_length},  // % of the game's injury lengths
                 {"playing_time_hitters", nullptr, &tools::g_playing_time_hitters},  // the plate appearances a role asks: 100 the game's, 1-3 the Launcher's sets, 0 custom
                 {"playing_time_pitchers", nullptr, &tools::g_playing_time_pitchers},  // % of the starts and innings a role asks (0 custom)
