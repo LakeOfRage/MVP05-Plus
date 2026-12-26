@@ -955,23 +955,26 @@ X86_FUNC(sub_002F8D00) {
     RunToolRequests(ctx);
 }
 
-// Starts the next batter's count at 2-1. 0x19C470 zeroes the count in the game's state data (thiscall, ecx = that
+// Starts each batter's count per Gameplay > Starting count. 0x19C470 zeroes the count in the game's state data (thiscall, ecx = that
 // data): balls +0x1C9B, strikes +0x1C9A, pitches +0x1C9C, fouls +0x1C9D. It is reached from the next-batter routine
 // (0xC5640) and from 0xCC340. After the original runs, every new batter starts at this count instead of 0-0.
+// Found by reading the code only; see the "Ball and strike code" section of the MVP 2005 file reference.
+// The count comes from the start_count setting (tools::g_start_count = balls * 10 + strikes; 0 leaves the game's 0-0
+// alone, and a balls or strikes digit past 3 or 2 is held there, as a walk or a strikeout would end the at bat).
 namespace {
-constexpr uint8_t kStartBalls = 2;
-constexpr uint8_t kStartStrikes = 1;
+uint8_t StartBalls() { return uint8_t(std::min<uint32_t>(tools::g_start_count / 10, 3)); }
+uint8_t StartStrikes() { return uint8_t(std::min<uint32_t>(tools::g_start_count % 10, 2)); }
 }  // namespace
 X86_EXTERN_FUNC(__imp__sub_0019C470);
 X86_FUNC(sub_0019C470) {
     __imp__sub_0019C470(ctx, base);
-    if (ctx.ecx) {
-        *static_cast<uint8_t*>(kernel::HostPtr(ctx.ecx + 0x1C9B)) = kStartBalls;
-        *static_cast<uint8_t*>(kernel::HostPtr(ctx.ecx + 0x1C9A)) = kStartStrikes;
+    if (ctx.ecx && tools::g_start_count) {
+        *static_cast<uint8_t*>(kernel::HostPtr(ctx.ecx + 0x1C9B)) = StartBalls();
+        *static_cast<uint8_t*>(kernel::HostPtr(ctx.ecx + 0x1C9A)) = StartStrikes();
     }
 }
 
-// Starts the count at 2-1 for the first batter of a half-inning and of the game. 0x19C470 only runs when the batting order advances, so the batter
+// Starts the count as desired for the first batter of a half-inning and of the game. 0x19C470 only runs when the batting order advances, so the batter
 // who starts a half-inning is cleared elsewhere, by the handlers for two game events (thiscall on the game manager,
 // whose [+0x14] is the state data): 0x1AAB10 (event 0x2D) and 0x1AABB0 (event 0x34: if the game isn't over, it zeroes
 // the count and outs and flips the batting side). 0x1C15C0 resets the whole state at the start of a game (ecx is the
@@ -979,11 +982,11 @@ X86_FUNC(sub_0019C470) {
 // progress alone (for example the game is over) is not touched. 
 namespace {
 void StartCountIfCleared(uint32_t data) {
-    if (!InHeap(data, 0x1CA0)) return;
+    if (!tools::g_start_count || !InHeap(data, 0x1CA0)) return;
     uint8_t* s = static_cast<uint8_t*>(kernel::HostPtr(data));
     if (s[0x1C9A] || s[0x1C9B] || s[0x1C9C] || s[0x1C9D]) return;
-    s[0x1C9B] = kStartBalls;
-    s[0x1C9A] = kStartStrikes;
+    s[0x1C9B] = StartBalls();
+    s[0x1C9A] = StartStrikes();
 }
 }  // namespace
 X86_EXTERN_FUNC(__imp__sub_001AAB10);

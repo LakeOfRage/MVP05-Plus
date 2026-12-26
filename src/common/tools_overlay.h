@@ -16,6 +16,7 @@ extern bool g_happiness_debug;  // EA's happiness debug lines on the Current Con
 extern uint32_t g_playing_time_closers;  // save chances a game a Closer needs, hundredths (20: as the game; hooks.cpp)
 extern uint32_t g_injury_length;  // percent of the game's own injury lengths in a dynasty (100: as the game)
 extern uint32_t g_memory_mb;  // the Xbox's RAM: 64 (as the console) or 128, with the game's heap grown to match
+extern uint32_t g_start_count;  // the count each batter starts with, balls * 10 + strikes (0: 0-0, as the game; hooks.cpp)
 extern uint32_t g_rain;  // 0 the game's own (rain at SBC Park, Safeco at night), 1 at every outdoor park, 2 in every game
 extern bool g_gamecube_loudness;  // the GameCube version's loudness (6 dB more)
 extern bool g_gamecube_stereo;  // the GameCube version's slightly narrower stereo
