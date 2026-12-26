@@ -4464,7 +4464,7 @@ def tools_tab(tabs, root, tk, ttk):
          adjustments_tool("Dynasty", "Dynasty Adjustments",
                           "Changes to how a dynasty runs, built into MVP05-Plus. Your game files stay as they "
                           "are.")),
-        ("Gameplay Adjustments", "The count each batter starts with.",
+        ("Gameplay Adjustments", "Customize on-field, in-game behaviors (such as starting each batter with a 2-1 count).",
          adjustments_tool("Gameplay", "Gameplay Adjustments",
                           "Changes to how games play, built into MVP05-Plus. Your game files stay as they "
                           "are.")),
