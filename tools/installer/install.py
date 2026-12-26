@@ -2278,6 +2278,23 @@ TWEAKS = {
           "Showers at every outdoor park, about 2 games in 9": 1,
           "Rain in every game, at every outdoor park": 2}),
     ],
+    "Gameplay": [
+        ("start_count", "Starting count",
+         "How many balls and strikes, respectively, that every batter starts with, in every inning. A walk or a strikeout comes sooner, so games move "
+         "along faster; the rest of the at-bat plays as usual. Experimental.",
+         {"MVP 05 Default: 0 balls, 0 strikes": 0,
+          "0-1": 1,
+          "0-2: more strikeouts": 2,          
+          "1-0": 10,
+          "1-1": 11,
+          "1-2": 12,
+          "2-0": 20,
+          "2-1: quicker at bats": 21,    
+          "2-2": 22,          
+          "3-0: lots of walks": 30,
+          "3-1": 31,
+          "3-2: full count": 32}),
+    ],
     # each list from the least to the most, MVP 05 Default where it falls
     "Audio": [
         ("gamecube_loudness", None, "GameCube loudness: as loud as the GameCube version (the Xbox plays its sounds "
@@ -2681,7 +2698,7 @@ def playing_time_window(parent, root, tk, ttk, key, saved_cb, cancel_cb):
 
 
 def tweaks_window(parent, root, tk, ttk, group="Graphics", saved=None):
-    """Graphics or Audio (TWEAKS[group]), a window from the Settings tab. Saved as they're changed; used at the game's
+    """Graphics, Audio or Gameplay (TWEAKS[group]), a window from the Settings tab. Saved as they're changed; used at the game's
     next start."""
     import settings as ST
     w = parent.winfo_toplevel()
@@ -4485,6 +4502,10 @@ def tools_tab(tabs, root, tk, ttk):
          "retirement, contracts and rookies.",
          adjustments_tool("Dynasty", "Dynasty Adjustments",
                           "Changes to how a dynasty runs, built into MVP05-Plus. Your game files stay as they "
+                          "are.")),
+        ("Gameplay Adjustments", "Customize on-field, in-game behaviors (such as starting each batter with a 2-1 count).",
+         adjustments_tool("Gameplay", "Gameplay Adjustments",
+                          "Changes to how games play, built into MVP05-Plus. Your game files stay as they "
                           "are.")),
         ("Playoffs Editor", "Swap teams in a playoff round before its first game. Based on tywiggins' Playoffs "
          "Creator.", playoffs_tool),
