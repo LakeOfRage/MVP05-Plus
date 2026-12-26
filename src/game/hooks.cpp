@@ -358,6 +358,28 @@ X86_FUNC(sub_0045FAD0) {
     __imp__sub_0045FAD0(ctx, base);
 }
 
+// Pitching from the stretch. 0x76100 (thiscall, no arguments, a bool in al) says whether the pitcher uses it. Among
+// other reasons, it does for a setup man or a closer: the role at pitcher+0x44C is 0x12 or 0x13 (0x0F SP, 0x10 MRP,
+// 0x11 LRP, the order of the role names at 0x86BD0). The stretch_roles setting picks the roles: while the original
+// runs, a checked role reads as a closer and an unchecked one as a starter, so its other reasons still apply.
+X86_EXTERN_FUNC(__imp__sub_00076100);
+X86_FUNC(sub_00076100) {
+    constexpr uint32_t kSP = 0x0F, kCL = 0x13, kGameOwn = 8 | 16;
+    uint32_t roles = tools::g_stretch_roles, at = 0, role = 0;
+    if (roles != kGameOwn) {
+        uint32_t pitcher = kernel::R32(kernel::R32(kernel::R32(ctx.ecx + 8) + 4) + 0x658);
+        if (pitcher) {
+            role = kernel::R32(pitcher + 0x44C);
+            if (role >= kSP && role <= kCL) {
+                at = pitcher + 0x44C;
+                kernel::W32(at, (roles >> (role - kSP)) & 1 ? kCL : kSP);
+            }
+        }
+    }
+    __imp__sub_00076100(ctx, base);
+    if (at) kernel::W32(at, role);
+}
+
 // Injury length. The dynasty keeps every player's injury in "attrib.dat" (vtable 0x5ADCC4, records of 60 bytes at
 // [this+0x24], count at [this+0x20]): field 30 is the injury's kind and field 31 (the record's byte at +0x14) the days
 // left. A new injury's days are written through SetField (0x1A1CA0, thiscall: field, record, value), from the game
