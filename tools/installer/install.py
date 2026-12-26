@@ -2294,6 +2294,10 @@ TWEAKS = {
           "3-0: lots of walks": 30,
           "3-1": 31,
           "3-2: full count": 32}),
+        ("stretch_roles", "Always pitches from stretch (select):",
+         "Pitchers with a checked role never use a windup, in every game, the computer's teams included. By default, "
+         "only setup men and closers. An unchecked role still pitches from the stretch when the game otherwise would.",
+         (("SP", 1), ("MRP", 2), ("LRP", 4), ("SU", 8), ("CL", 16))),
     ],
     # each list from the least to the most, MVP 05 Default where it falls
     "Audio": [
@@ -2310,10 +2314,6 @@ TWEAKS = {
           "Five-man rotation (50%): starters ready after about 4 days": 50,
           "A little slower (75%): starters ready after about 3 days": 75,
           "MVP 05 Default (100%): starters ready after about 2 days": 100}),
-        ("stretch_roles", "Always pitches from stretch (select):",
-         "Pitchers with a checked role never use a windup, in every game, the computer's teams included. By default, "
-         "only setup men and closers. An unchecked role still pitches from the stretch when the game otherwise would.",
-         (("SP", 1), ("MRP", 2), ("LRP", 4), ("SU", 8), ("CL", 16))),
         ("injury_length", "Injury length",
          "How long injured players stay out in a dynasty. By default, most injuries last a few days to a few weeks "
          "and the worst ones months. How often players get hurt is set by the game's own Injury sliders.",
