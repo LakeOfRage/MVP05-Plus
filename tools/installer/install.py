@@ -2280,20 +2280,20 @@ TWEAKS = {
     ],
     "Gameplay": [
         ("start_count", "Starting count",
-         "The count every batter starts with, in every inning. A walk or a strikeout comes sooner, so games move "
-         "along faster; the rest of the at bat plays as usual. Experimental.",
+         "How many balls and strikes, respectively, that every batter starts with, in every inning. A walk or a strikeout comes sooner, so games move "
+         "along faster; the rest of the at-bat plays as usual. Experimental.",
          {"MVP 05 Default: 0 balls, 0 strikes": 0,
-          "1 ball, 0 strikes": 10,
-          "0 balls, 1 strike": 1,
-          "1 ball, 1 strike": 11,
-          "2 balls, 0 strikes": 20,
-          "2 balls, 1 strike: quicker at bats": 21,
-          "0 balls, 2 strikes": 2,
-          "1 ball, 2 strikes": 12,
-          "2 balls, 2 strikes": 22,
-          "3 balls, 0 strikes": 30,
-          "3 balls, 1 strike": 31,
-          "Full count: 3 balls, 2 strikes": 32}),
+          "0-1": 1,
+          "0-2: more strikeouts": 2,          
+          "1-0": 10,
+          "1-1": 11,
+          "1-2": 12,
+          "2-0": 20,
+          "2-1: quicker at bats": 21,    
+          "2-2": 22,          
+          "3-0: lots of walks": 30,
+          "3-1": 31,
+          "3-2: full count": 32}),
     ],
     # each list from the least to the most, MVP 05 Default where it falls
     "Audio": [
