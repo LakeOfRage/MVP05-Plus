@@ -2280,8 +2280,8 @@ TWEAKS = {
     ],
     "Gameplay": [
         ("start_count", "Starting count",
-         "The count every batter starts with, the first batter of an inning and the game too. A walk or a strikeout "
-         "comes sooner, so games move along faster; the rest of the at bat plays as usual. Experimental.",
+         "The count every batter starts with, in every inning. A walk or a strikeout comes sooner, so games move "
+         "along faster; the rest of the at bat plays as usual. Experimental.",
          {"MVP 05 Default: 0 balls, 0 strikes": 0,
           "1 ball, 0 strikes": 10,
           "0 balls, 1 strike": 1,
@@ -3019,9 +3019,7 @@ def settings_tab(tabs, root, tk, ttk):
                if os.name == "nt" else None).pack(side="left")
     ttk.Button(bar, text="Graphics...", command=lambda: tweaks_window(frm, root, tk, ttk, "Graphics", sharp_note)).pack(
         side="left", padx=6)
-    ttk.Button(bar, text="Audio...", command=lambda: tweaks_window(frm, root, tk, ttk, "Audio")).pack(
-        side="left", padx=(0, 6))
-    ttk.Button(bar, text="Gameplay...", command=lambda: tweaks_window(frm, root, tk, ttk, "Gameplay")).pack(side="left")
+    ttk.Button(bar, text="Audio...", command=lambda: tweaks_window(frm, root, tk, ttk, "Audio")).pack(side="left")
     load()
 
 
@@ -4465,6 +4463,10 @@ def tools_tab(tabs, root, tk, ttk):
          "retirement, contracts and rookies.",
          adjustments_tool("Dynasty", "Dynasty Adjustments",
                           "Changes to how a dynasty runs, built into MVP05-Plus. Your game files stay as they "
+                          "are.")),
+        ("Gameplay Adjustments", "The count each batter starts with.",
+         adjustments_tool("Gameplay", "Gameplay Adjustments",
+                          "Changes to how games play, built into MVP05-Plus. Your game files stay as they "
                           "are.")),
         ("Playoffs Editor", "Swap teams in a playoff round before its first game. Based on tywiggins' Playoffs "
          "Creator.", playoffs_tool),
