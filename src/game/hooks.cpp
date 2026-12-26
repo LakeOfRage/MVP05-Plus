@@ -1004,3 +1004,14 @@ X86_FUNC(sub_001C15C0) {
     __imp__sub_001C15C0(ctx, base);
     StartCountIfCleared(data);
 }
+
+// Shorter loading screens (Quality-of-Life). The loading loop at 0x118BA0 runs until loading is done and 3.5 seconds
+// have passed. It works out that minimum as the clock's ticks a second (0x2DF32B, returning to 0x118C16) x 3.5; with
+// skip_loading_wait that one call is given 0, so the loop ends as soon as loading does. The 3.5 itself is a constant
+// other code shares, and is left alone.
+X86_EXTERN_FUNC(__imp__sub_002DF32B);
+X86_FUNC(sub_002DF32B) {
+    const uint32_t ret = kernel::R32(ctx.esp);
+    __imp__sub_002DF32B(ctx, base);
+    if (ret == 0x118C16 && tools::g_skip_loading_wait) ctx.eax = 0;
+}

@@ -2284,6 +2284,10 @@ TWEAKS = {
                                     "6 dB quieter)", None),
         ("gamecube_stereo", None, "GameCube stereo: the GameCube version's slightly narrower stereo", None),
     ],
+    "Quality": [
+        ("skip_loading_wait", None, "Shorter loading screens: don't hold the loading screen for 3.5 seconds once "
+                                    "loading is done (test)", None),
+    ],
     "Dynasty": [
         ("pitcher_recovery", "Pitchers' rest",
          "How fast pitchers get their stamina back between games. By default, a starter is ready again two days after "
@@ -2563,6 +2567,9 @@ def adjustments_tool(group, heading, about):
                                          custom={k: (custom_label, custom_open)
                                                  for k in ("playing_time_hitters", "playing_time_pitchers")})
         explain()
+        if all(c is None for *_, c in TWEAKS[group]):  # (checkboxes say it all: nothing to point at)
+            what.grid_remove()
+            why_box.grid_remove()
 
         def defaults():
             load({})
@@ -4451,6 +4458,9 @@ def tools_tab(tabs, root, tk, ttk):
          "Creator.", playoffs_tool),
         ("Standings Projector", "Projects every team's record to 162 games at its winning percentage.",
          short_season_tool),
+        ("Quality-of-Life", "Less waiting: shorter loading screens.",
+         adjustments_tool("Quality", "Quality-of-Life",
+                          "Time savers built into MVP05-Plus, each off unless you turn it on.")),
     ]
     pages = {}
 

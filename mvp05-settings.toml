@@ -42,6 +42,9 @@ memory_mb = 64
 # Day games in daylight (lighting and sky) at the parks EA lit as dusk: Fenway, Turner Field, Crosley, Forbes,
 # the Polo Grounds, ...
 daylight_parks = false
+# Quality-of-Life (the Launcher's Tools tab): the loading screen goes as soon as loading is done, without the game's
+# 3.5 second minimum.
+skip_loading_wait = false
 # The GameCube version's view: the game camera's field of view times 0.9, the field about 10% closer, as the
 # GameCube version sets it (the menus, scoreboard and other overlays as they are).
 gamecube_camera = false

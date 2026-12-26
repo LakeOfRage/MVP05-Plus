@@ -45,6 +45,7 @@ const app::GameInfo app::kGame = {
                 {"chemistry_effect", nullptr, &tools::g_chemistry_effect},  // % of team chemistry's effect in games
                 {"happiness_debug", &tools::g_happiness_debug, nullptr},  // the game's happiness numbers and chemistry log
                 {"playing_time_closers", nullptr, &tools::g_playing_time_closers},  // save chances a game, hundredths (experimental)
+                {"skip_loading_wait", &tools::g_skip_loading_wait, nullptr},  // Quality-of-Life: no minimum loading wait
                 {"memory_mb", nullptr, &tools::g_memory_mb},  // the Xbox's RAM: 64 or 128 MB
                 {"player_full_detail", &tools::g_player_full_detail, nullptr},  // every player's most detailed model
                 {"daylight_parks", &tools::g_daylight_parks, nullptr},  // day lighting and sky at the dusk-lit parks
