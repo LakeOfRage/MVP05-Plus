@@ -164,7 +164,8 @@ def read_save(folder):
 
 class Generator:
     def __init__(self, tables, save, last_names=None, settings=None, seed=None, first_names=None):
-        """last_names: {"latin": set, "asian": set, "african": set}; a name in neither latin nor asian is caucasian"""
+        """last_names: {ethnicity: set}, names the game lacks among them; a name of the game's in neither latin nor
+        asian is caucasian"""
         self.t, self.save = tables, save
         self.s = {**DEFAULTS, **(settings or {})}
         self.rng = random.Random(seed)
@@ -172,13 +173,12 @@ class Generator:
         rows = tables["names.csv"][1:]
         firsts = sorted({r[0] for r in rows})
         # first_names: {ethnicity: set}; without it any first name goes with anyone
-        self.firsts = {e: [n for n in firsts if not first_names or n in first_names.get(e, set())]
-                       for e in ETHNICITIES}
+        self.firsts = {e: sorted(first_names.get(e, set())) if first_names else firsts for e in ETHNICITIES}
         lasts = sorted({r[1] for r in rows})
         sets = last_names or {}
         other = sets.get("latin", set()) | sets.get("asian", set())
-        self.lasts = {e: [n for n in lasts if (n not in other if e == "caucasian" else n in sets.get(e, set()))]
-                      for e in ETHNICITIES}
+        self.lasts = {e: sorted(sets.get(e, set())) for e in ETHNICITIES}
+        self.lasts["caucasian"] = sorted({n for n in lasts if n not in other} | sets.get("caucasian", set()))
 
     def _row(self, table, **want):
         head = [h.lower() for h in self.t[table][0]]
