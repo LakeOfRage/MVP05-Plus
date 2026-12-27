@@ -180,13 +180,13 @@ def read_save(save):
             p = ed.pitches(k)
             if not p:
                 continue
-            v, hand = ed._bits(k)[1], E.THROWS[ed.info(k)["throws"]]
+            v, arm = ed._bits(k)[1], E.THROWS[ed.info(k)["throws"]]
         except (E.EditError, KeyError, IndexError):
             continue
         for (at, _), x in zip(E.SLOTS, p["pitches"]):
             shape = (v >> (at + 4)) & 7
             if x and shape:
-                shapes[x["kind"], hand][shape] += 1
+                shapes[x["kind"], arm][shape] += 1
                 shapes[x["kind"], None][shape] += 1
     names = set(ed.save["names"].values())
     return dict(hand=hand, rates=rates, count=count, kinds=kinds, shapes=shapes, look=look, names=names)
