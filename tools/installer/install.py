@@ -5068,6 +5068,87 @@ def save_editor_tool(frm, root, tk, ttk):
         w.grab_set()
 
     screate.configure(command=create_player)
+    sgen = ttk.Button(slist.line, text="CPU-Generate Player...")
+    sgen.pack(side="left", padx=(6, 0))
+
+    def generate_player():
+        """a new free agent made up from the game's rookie tables (rookiegen05): the Origins fields picked or left to
+        the CPU, everything else following from them"""
+        try:
+            e = editor()
+        except Exception as ex:
+            return say(f"Can't read that save: {ex}", "#a33")
+        if e.rosters:
+            return say("Roster saves have no spare players to make over: create players in a dynasty or owner save.",
+                       "#a33")
+        import rookiegen05 as G
+        big = os.path.join(root, "assets", "data", "database", "rookie.big")
+        if not os.path.isfile(big):
+            return say("The game's rookie tables aren't there (assets/data/database/rookie.big).", "#a33")
+        cpu = "Let CPU generate"
+        w = tk.Toplevel(plf.winfo_toplevel())
+        w.title("CPU-Generate Player")
+        w.transient(plf.winfo_toplevel())
+        f = ttk.Frame(w, padding=12)
+        f.pack(fill="both", expand=True)
+        choices = dict(position=[E.PRIMARY[c] for c in (0, 10, 1, 2, 3, 4, 5, 6, 7, 8)],
+                       second=["None"] + [E.SECONDARY[c] for c in E.SECOND_CHOICES],
+                       stars=["1", "2", "3", "4", "5"], age=[str(a) for a in range(16, 46)],
+                       ethnicity=[x.capitalize() for x in G.ETHNICITIES], body=list(G.BODY_TYPES))
+        v = {n: tk.StringVar(value=cpu) for n in choices}
+        v.update(first=tk.StringVar(value=cpu), last=tk.StringVar(value=cpu))
+        labels = (("first", "First name"), ("last", "Last name"), ("position", "Position"),
+                  ("second", "Second position"), ("stars", "Career Potential (stars)"), ("age", "Age"),
+                  ("ethnicity", "Ethnicity"), ("body", "Body type"))
+        ttk.Label(f, text="Origins", font=("Segoe UI", 9, "bold")).grid(row=0, column=0, sticky="w")
+        for i, (n, t_) in enumerate(labels, 1):
+            ttk.Label(f, text=t_).grid(row=i, column=0, sticky="w", pady=2)
+            wdg = (ttk.Combobox(f, textvariable=v[n], values=[cpu] + choices[n], state="readonly", width=18)
+                   if n in choices else ttk.Entry(f, textvariable=v[n], width=21))
+            wdg.grid(row=i, column=1, sticky="w", padx=(10, 0), pady=2)
+        ttk.Label(f, foreground="#666", wraplength=320, justify="left", text=(
+            "He joins the free agents in place of the weakest one of his kind (pitcher or hitter). Everything else "
+            "is generated from these, as the game's rookie tables have it.")).grid(
+            row=len(labels) + 1, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        msg = ttk.Label(f, text="", foreground="#a33", wraplength=320, justify="left")
+        msg.grid(row=len(labels) + 2, column=0, columnspan=2, sticky="w")
+
+        def go():
+            pick = {n: (None if var.get().strip() in (cpu, "") else var.get().strip()) for n, var in v.items()}
+            try:
+                e2 = editor()
+                gen = G.open_generator(big, e2)
+                pos = pick["position"]
+                p = gen.player(pos, pick["stars"] and int(pick["stars"]), pick["age"] and int(pick["age"]),
+                               pick["ethnicity"] and pick["ethnicity"].lower(),
+                               None if pick["body"] is None else G.BODY_TYPES.index(pick["body"]),
+                               pick["first"], pick["last"])
+                if pick["second"] and p["position"] not in G.PITCHERS:
+                    p["second"] = p["position"] if pick["second"] == "None" else pick["second"]
+                k, _ = G.add_free_agent(e2, p, database())
+                e2.write(root, "Save Editor - CPU-generated player")
+            except Exception as ex:
+                st.pop("ed", None)  # (a half-made player in memory is dropped)
+                return msg.configure(text=f"Nothing was changed: {ex}.")
+            name = e2.name(k)
+            w.destroy()
+            load_saves()
+            slist.query.set(name)
+            srun()
+            if sfound:
+                slist.selection_set(0)
+                slist.event_generate("<<ListboxSelect>>")
+                sshow()
+            say(f"Created {name}: {p['position']}, {p['stars']}-star, age {p['age']}, a free agent. The old save is "
+                "in Saves > Backups.", "#1a7f37")
+        bar = ttk.Frame(f)
+        bar.grid(row=len(labels) + 3, column=0, columnspan=2, sticky="we", pady=(10, 0))
+        ttk.Button(bar, text="Cancel", command=w.destroy).pack(side="right")
+        ttk.Button(bar, text="Generate", command=go).pack(side="right", padx=(0, 6))
+        w.bind("<Escape>", lambda _: w.destroy())
+        w.grab_set()
+
+    sgen.configure(command=generate_player)
     pbook = ttk.Notebook(plf)
     pbook.grid(row=2, column=0, columnspan=2, sticky="nwe", pady=(6, 0))
     # (Ratings, Pitching and Player Info share one height, the tallest's, so switching among them doesn't resize the
