@@ -1,0 +1,358 @@
+"""CPU-generated rookies from the game's own rookie tables (assets/data/database/rookie.big). Nothing is written to a
+save: this makes players and lists them as a CSV to check.
+
+  python rookiegen05.py ROOKIE_BIG SAVE_FOLDER [--count 200] [--seed 1] [--out rookies.csv] [--settings FILE]
+  python rookiegen05.py ROOKIE_BIG SAVE_FOLDER --count 1 --position SS --stars 4 --age 19 --ethnicity latin
+                        [--first A --last B] [--body 1]
+  python rookiegen05.py ROOKIE_BIG SAVE_FOLDER --write-settings rookie_settings.json
+
+The dynasty save gives what rookie.big has no table for: how often each handedness and pitch is, and the spread of
+the other ratings by position and star level. It's read at run time: nothing from the game's files is kept here.
+
+Assumed, not yet checked in the game:
+  * baserun.csv is speed; platepit.csv is a pitcher's plate discipline
+  * buntgen.csv's power column: 1 a strong hitter, 3 a weak one
+  * hczone.csv's Low / Medium / High contact: under 40, under 65, the rest
+  * pitch velocities are mph (4sfbvel.csv), other pitches the fastball's less "pitch_mph_drop": how mph becomes the
+    save's 0-100 velocity is still to be worked out
+"""
+import argparse
+import collections
+import csv
+import json
+import random
+import struct
+import sys
+
+import editor05 as E
+
+ETHNICITIES = ("caucasian", "african", "latin", "asian")
+RIGHT_THROWERS = ("C", "2B", "3B", "SS")  # (they only ever throw right-handed)
+PITCHERS = ("SP", "RP")
+GROUP = {"C": "3BC", "3B": "3BC", "2B": "2BSSCF", "SS": "2BSSCF", "CF": "2BSSCF", "1B": "1B", "LF": "LF", "RF": "RF",
+         "SP": "P", "RP": "P"}
+FROM_SAVE = ("range", "arm", "accuracy", "stealing", "baserunning")  # (no table: drawn from the save's players)
+
+DEFAULTS = {
+    "age": {"18": 12, "19": 28, "20": 12, "21": 28, "22": 14, "23": 6},
+    # "bats/throws": weight, by position; a position left out is counted from the save
+    "handedness": {},
+    # by ethnicity, the weights of values 0, 1, 2 ...
+    "hair_colour": {"caucasian": [40, 8, 14, 10, 14, 14], "african": [95, 5], "latin": [80, 8, 6, 2, 2, 2],
+                    "asian": [96, 4]},
+    "facial_hair": {e: [60, 5, 4, 4, 4, 15, 6, 2] for e in ETHNICITIES},
+    "pitch_mph_drop": {"1": 9, "2": 13, "3": 24, "4": 12, "5": 2, "6": 7, "7": 6, "8": 2, "9": 4, "10": 10, "11": 9,
+                       "12": 12, "13": 18, "14": 10},
+}
+
+
+class GeneratorError(Exception):
+    pass
+
+
+# ---- rookie.big ---------------------------------------------------------------------------------------------------
+def _unpack(d):
+    """EA RefPack, or the bytes as they are"""
+    if len(d) < 6 or d[1] != 0xFB:
+        return d
+    p = 2 + (3 if d[0] & 1 else 0)
+    size = int.from_bytes(d[p:p + 3], "big")
+    p += 3
+    out = bytearray()
+    while p < len(d):
+        a = d[p]
+        back = length = 0
+        if a < 0x80:
+            b = d[p + 1]
+            p += 2
+            n, back, length = a & 3, ((a & 0x60) << 3) + b + 1, ((a & 0x1C) >> 2) + 3
+        elif a < 0xC0:
+            b, c = d[p + 1], d[p + 2]
+            p += 3
+            n, back, length = b >> 6, ((b & 0x3F) << 8) + c + 1, (a & 0x3F) + 4
+        elif a < 0xE0:
+            b, c, x = d[p + 1], d[p + 2], d[p + 3]
+            p += 4
+            n, back, length = a & 3, ((a & 0x10) << 12) + (b << 8) + c + 1, ((a & 0x0C) << 6) + x + 5
+        else:
+            p += 1
+            n = ((a & 0x1F) << 2) + 4 if a < 0xFC else a & 3
+        out += d[p:p + n]
+        p += n
+        for _ in range(length):
+            out.append(out[-back])
+        if a >= 0xFC:
+            break
+    if len(out) != size:
+        raise GeneratorError("an entry in rookie.big didn't unpack")
+    return bytes(out)
+
+
+def read_tables(path):
+    """{entry name: rows of fields}, blank rows left out"""
+    with open(path, "rb") as f:
+        d = f.read()
+    if d[:4] != b"BIGF":
+        raise GeneratorError(f"{path} isn't a .big file")
+    out, p = {}, 16
+    for _ in range(struct.unpack_from(">I", d, 8)[0]):
+        at, size = struct.unpack_from(">II", d, p)
+        end = d.index(0, p + 8)
+        name = d[p + 8:end].decode("latin-1").lower()
+        p = end + 1
+        rows = csv.reader(_unpack(d[at:at + size]).decode("latin-1").splitlines())
+        out[name] = [[x.strip() for x in r] for r in rows if any(x.strip() for x in r)]
+    return out
+
+
+def _num(s):
+    return float(s.rstrip("%") or 0)
+
+
+def _pick(rng, weights):
+    """a key of {key: weight}"""
+    keys = [k for k, w in weights.items() if w > 0]
+    if not keys:
+        raise GeneratorError("a table row or setting has no chance above 0")
+    return rng.choices(keys, [weights[k] for k in keys])[0]
+
+
+def _band(rng, header, row, skip):
+    """a value from a row of chances under "95-99" (or single number) columns"""
+    lo_hi = _pick(rng, {h: _num(v) for h, v in zip(header[skip:], row[skip:]) if h})
+    a = [int(x) for x in lo_hi.split("-")]
+    return rng.randint(a[0], a[-1])
+
+
+# ---- the save's frequencies ---------------------------------------------------------------------------------------
+def read_save(folder):
+    ed = E.Editor(folder)
+    hand = collections.defaultdict(collections.Counter)
+    rates = collections.defaultdict(list)
+    count = collections.defaultdict(collections.Counter)
+    kinds = collections.defaultdict(collections.Counter)
+    look = collections.defaultdict(collections.Counter)
+    for k in ed.save["names"]:
+        try:
+            pos = E.PRIMARY[ed.positions(k)[0]]
+            info, det, rat = ed.info(k), ed.details(k), ed.ratings(k)
+        except (E.EditError, KeyError, IndexError):
+            continue
+        if not ed.name(k).strip() or ed.name(k).startswith("Default"):
+            continue
+        hand[pos][f"{E.BATS[info['bats']]}/{E.THROWS[info['throws']]}"] += 1
+        star = det.get("starpower", 0) + 1
+        for n in FROM_SAVE:
+            rates[n, GROUP[pos], star].append(rat[n])
+            rates[n, GROUP[pos], 0].append(rat[n])
+        for n in ("stance", "swing", "delivery"):
+            if n in det:
+                look[n][det[n]] += 1
+        if pos in PITCHERS:
+            p = ed.pitches(k)
+            if p:
+                have = [x for x in p["pitches"] if x]
+                count[pos][len(have)] += 1
+                kinds[pos].update(x["kind"] for x in have)
+    names = set(ed.save["names"].values())
+    return dict(hand=hand, rates=rates, count=count, kinds=kinds, look=look, names=names)
+
+
+class Generator:
+    def __init__(self, tables, save, last_names=None, settings=None, seed=None):
+        """last_names: {"latin": set, "asian": set, "african": set}; a name in neither latin nor asian is caucasian"""
+        self.t, self.save = tables, save
+        self.s = {**DEFAULTS, **(settings or {})}
+        self.rng = random.Random(seed)
+        self.used = set(save["names"])
+        rows = tables["names.csv"][1:]
+        self.firsts = sorted({r[0] for r in rows})
+        lasts = sorted({r[1] for r in rows})
+        sets = last_names or {}
+        other = sets.get("latin", set()) | sets.get("asian", set())
+        self.lasts = {e: [n for n in lasts if (n not in other if e == "caucasian" else n in sets.get(e, set()))]
+                      for e in ETHNICITIES}
+
+    def _row(self, table, **want):
+        head = [h.lower() for h in self.t[table][0]]
+        for r in self.t[table][1:]:
+            if all(r[head.index(k)].lower() == str(v).lower() for k, v in want.items()):
+                return self.t[table][0], r
+        raise GeneratorError(f"{table}: no row for {want}")
+
+    def _rating(self, table, skip=2, **want):
+        head, row = self._row(table, **want)
+        return _band(self.rng, head, row, skip)
+
+    def _from_save(self, name, group, star):
+        pool = self.save["rates"].get((name, group, star), [])
+        if len(pool) < 15:
+            pool = self.save["rates"][name, group, 0]
+        return self.rng.choice(pool)
+
+    def player(self, position=None, stars=None, age=None, ethnicity=None, body=None, first=None, last=None):
+        """one rookie; what's left None the game's tables (or the settings) decide"""
+        rng, t = self.rng, self.t
+        head = t["star.csv"][0]
+        star_rows = {r[0]: r for r in t["star.csv"][1:]}
+        pos = position or _pick(rng, {p: float(r[1]) for p, r in star_rows.items()})
+        if pos not in GROUP:
+            raise GeneratorError(f"no position {pos}")
+        star = stars or int(_pick(rng, {h: float(v) for h, v in zip(head[2:], star_rows[pos][2:])}))
+        if not 1 <= star <= 5:
+            raise GeneratorError("stars are 1 to 5")
+        pit, group = pos in PITCHERS, GROUP[pos]
+        age = age or int(_pick(rng, self.s["age"]))
+
+        looks = [r for r in t["ethnic.csv"][1:]]
+        fix = lambda e: "caucasian" if e == "cuacasian" else e  # (as ethnic.csv's first row spells it)
+        if ethnicity:
+            looks = [r for r in looks if fix(r[3]) == ethnicity]
+        i = _pick(rng, {n: _num(r[2]) for n, r in enumerate(looks)})
+        skin, face_head, eth = int(looks[i][0]), int(looks[i][1]), fix(looks[i][3])
+        if not last and not self.lasts[eth]:
+            raise GeneratorError(f"no last names for {eth}")
+        for _ in range(200):
+            fn, ln = first or rng.choice(self.firsts), last or rng.choice(self.lasts[eth])
+            if f"{fn} {ln}" not in self.used or (first and last):
+                break
+        self.used.add(f"{fn} {ln}")
+
+        weights = self.s["handedness"].get(pos) or self.save["hand"][pos]
+        if pos in RIGHT_THROWERS:
+            weights = {k: w for k, w in weights.items() if k.endswith("/R")} or {"R/R": 1}
+        bats, throws = _pick(rng, weights).split("/")
+
+        heights = t["height.csv"][1:]
+        h = _pick(rng, {int(r[1]): _num(r[0]) for r in heights})
+        kind = next(r[2] for r in heights if int(r[1]) == h)
+        wh = t["weight.csv"][0]
+        w = _pick(rng, {int(r[0]): _num(r[wh.index(kind)]) for r in t["weight.csv"][1:]})
+        bh, brow = t["body.csv"][0], next(r for r in t["body.csv"][1:] if int(r[0]) == w)
+        if body is None:
+            body = int(brow[bh.index(str(h))])
+
+        sec = t["secpos.csv"]
+        second = _pick(rng, {r[0]: _num(r[sec[0].index(pos)]) for r in sec[1:]})
+
+        p = dict(first=fn, last=ln, position=pos, second=second, stars=star, age=age, ethnicity=eth, bats=bats,
+                 throws=throws, height=h, weight=w, body=body, skin=skin, face=901 + face_head,
+                 hair=int(_pick(rng, {r[0]: _num(r[t["hair.csv"][0].index(eth)]) for r in t["hair.csv"][1:]})),
+                 hair_colour=_pick(rng, dict(enumerate(self.s["hair_colour"][eth]))),
+                 facial_hair=_pick(rng, dict(enumerate(self.s["facial_hair"][eth]))))
+
+        for name in ("stance", "swing") + (("delivery",) if pit else ()):
+            p[name] = _pick(rng, self.save["look"][name])
+        for name in FROM_SAVE:
+            p[name] = self._from_save(name, group, star)
+        p["speed"] = self._rating("baserun.csv", starlevel=star, position=group)
+        p["fielding"] = self._rating("fielding.csv", starlevel=star, position=group)
+        p["power"] = self._rating("power.csv", starlevel=star, position=pos if pit else group)
+        p["contact"] = self._rating("contact.csv", starlevel=star, position=group)
+        p["durability"] = self._rating("durable.csv", skip=0)
+        p["discipline"] = (self._rating("platepit.csv", skip=0) if pit
+                           else self._rating("discipli.csv", skip=1, starlevel=star))
+        bunt = 1 if p["power"] >= 60 else 2 if p["power"] >= 40 else 3
+        p["bunting"] = self._rating("buntgen.csv", skip=1, power=bunt)
+
+        level = "Low" if p["contact"] < 40 else "Medium" if p["contact"] < 65 else "High"
+        for vs in ("R", "L"):
+            side = bats if bats != "S" else ("L" if vs == "R" else "R")
+            same = side == vs
+            name = ("Right" if same else "Left/Switch") if vs == "R" else ("Left" if same else "Right/Switch")
+            zh, zr = self._row("hczone.csv", **{"vs": vs + "HP", "bats": name, "contact vs. rhp": level})
+            p[f"zones_vs_{vs}"] = " ".join(zr[3:12])
+            p[f"hr_fb_ld_gb_vs_{vs}"] = "/".join(zr[15:19])
+            power = min(90, max(30, round(p["power"] / 10) * 10))
+            _, hr = self._row("hittend.csv", battinghand=int(side == "L"), pitchinghand=int(vs == "L"),
+                              powerrating=power)
+            p[f"pull_spray_oppo_vs_{vs}"] = "/".join(x.rstrip("%") for x in hr[3:6])
+
+        if pit:
+            for name, table in (("stamina", "stamina.csv"), ("control", "control.csv"),
+                                ("movement", "movement.csv")):
+                p[name] = self._rating(table, starlevel=star, position=pos)
+            p["pickoff"] = self._rating("pickoff.csv", skip=1, handedness=throws + "HP")
+            vh, vr = self._row("4sfbvel.csv", starlevel=star)
+            mph = int(_pick(rng, {x: _num(v) for x, v in zip(vh[1:], vr[1:]) if x}))
+            p["fastball_mph"] = mph
+            n = min(4, _pick(rng, self.save["count"][pos]))
+            left, pitches = dict(self.save["kinds"][pos]), []
+            for _ in range(n):
+                k = _pick(rng, left)
+                del left[k]
+                if k == 3:
+                    kh = t["knuckle.csv"]
+                    speed = int(_pick(rng, {r[0]: _num(r[1]) for r in kh[1:]}))
+                else:
+                    speed = mph - self.s["pitch_mph_drop"][str(k)] + rng.randint(-2, 2)
+                pitches.append(f"{E.PITCHES[k]} {speed}")
+            p["pitches"] = "; ".join(pitches)
+        return p
+
+
+COLUMNS = ("first last position second stars age ethnicity bats throws height weight body skin face hair hair_colour "
+           "facial_hair stance swing delivery contact power speed fielding range arm accuracy durability stealing "
+           "baserunning discipline bunting stamina control movement pickoff fastball_mph pitches zones_vs_R "
+           "zones_vs_L pull_spray_oppo_vs_R pull_spray_oppo_vs_L hr_fb_ld_gb_vs_R hr_fb_ld_gb_vs_L").split()
+
+
+def write_csv(path, players):
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, COLUMNS)
+        w.writeheader()
+        w.writerows(players)
+
+
+def read_last_names(path):
+    with open(path, encoding="utf-8") as f:
+        return {k: set(v) for k, v in json.load(f).items() if k in ETHNICITIES}
+
+
+def main(argv=None):
+    import os
+    here = os.path.dirname(os.path.abspath(__file__))
+    ap = argparse.ArgumentParser(description="CPU-generated rookies, listed as a CSV")
+    ap.add_argument("rookie_big")
+    ap.add_argument("save_folder")
+    ap.add_argument("--count", type=int, default=200)
+    ap.add_argument("--seed", type=int)
+    ap.add_argument("--out", default="rookies.csv")
+    ap.add_argument("--settings", help="a JSON file of frequencies (see --write-settings)")
+    ap.add_argument("--write-settings", metavar="FILE", help="write the frequencies in use, to edit, and stop")
+    ap.add_argument("--last-names", default=os.path.join(here, "rookie_last_names.json"))
+    ap.add_argument("--position", choices=sorted(GROUP))
+    ap.add_argument("--stars", type=int, choices=range(1, 6))
+    ap.add_argument("--age", type=int, choices=range(16, 46), metavar="16-45")
+    ap.add_argument("--ethnicity", choices=ETHNICITIES)
+    ap.add_argument("--body", type=int, choices=range(3))
+    ap.add_argument("--first")
+    ap.add_argument("--last")
+    a = ap.parse_args(argv)
+    try:
+        settings = None
+        if a.settings:
+            with open(a.settings, encoding="utf-8") as f:
+                settings = json.load(f)
+        save = read_save(a.save_folder)
+        if a.write_settings:
+            out = {**DEFAULTS, **(settings or {})}
+            out["handedness"] = {p: out["handedness"].get(p) or
+                                 {k: v for k, v in c.items() if p not in RIGHT_THROWERS or k.endswith("/R")}
+                                 for p, c in sorted(save["hand"].items())}
+            with open(a.write_settings, "w", encoding="utf-8") as f:
+                json.dump(out, f, indent=1)
+            print("wrote", a.write_settings)
+            return 0
+        g = Generator(read_tables(a.rookie_big), save, read_last_names(a.last_names), settings, a.seed)
+        players = [g.player(a.position, a.stars, a.age, a.ethnicity, a.body, a.first, a.last) for _ in range(a.count)]
+        write_csv(a.out, players)
+    except (GeneratorError, E.EditError, OSError, ValueError, KeyError) as e:
+        print("error:", e, file=sys.stderr)
+        return 1
+    print(f"wrote {len(players)} players to {a.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
