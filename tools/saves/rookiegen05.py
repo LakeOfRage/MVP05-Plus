@@ -163,14 +163,17 @@ def read_save(folder):
 
 
 class Generator:
-    def __init__(self, tables, save, last_names=None, settings=None, seed=None):
+    def __init__(self, tables, save, last_names=None, settings=None, seed=None, first_names=None):
         """last_names: {"latin": set, "asian": set, "african": set}; a name in neither latin nor asian is caucasian"""
         self.t, self.save = tables, save
         self.s = {**DEFAULTS, **(settings or {})}
         self.rng = random.Random(seed)
         self.used = set(save["names"])
         rows = tables["names.csv"][1:]
-        self.firsts = sorted({r[0] for r in rows})
+        firsts = sorted({r[0] for r in rows})
+        # first_names: {ethnicity: set}; without it any first name goes with anyone
+        self.firsts = {e: [n for n in firsts if not first_names or n in first_names.get(e, set())]
+                       for e in ETHNICITIES}
         lasts = sorted({r[1] for r in rows})
         sets = last_names or {}
         other = sets.get("latin", set()) | sets.get("asian", set())
@@ -216,8 +219,10 @@ class Generator:
         skin, face_head, eth = int(looks[i][0]), int(looks[i][1]), fix(looks[i][3])
         if not last and not self.lasts[eth]:
             raise GeneratorError(f"no last names for {eth}")
+        if not first and not self.firsts[eth]:
+            raise GeneratorError(f"no first names for {eth}")
         for _ in range(200):
-            fn, ln = first or rng.choice(self.firsts), last or rng.choice(self.lasts[eth])
+            fn, ln = first or rng.choice(self.firsts[eth]), last or rng.choice(self.lasts[eth])
             if f"{fn} {ln}" not in self.used or (first and last):
                 break
         self.used.add(f"{fn} {ln}")
@@ -315,6 +320,13 @@ def read_last_names(path):
         return {k: set(v) for k, v in json.load(f).items() if k in ETHNICITIES}
 
 
+def read_first_names(path):
+    """the CSV of first_name and a 1 under each ethnicity it goes with"""
+    with open(path, encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    return {e: {r["first_name"] for r in rows if r.get(e) == "1"} for e in ETHNICITIES}
+
+
 def main(argv=None):
     import os
     here = os.path.dirname(os.path.abspath(__file__))
@@ -327,6 +339,8 @@ def main(argv=None):
     ap.add_argument("--settings", help="a JSON file of frequencies (see --write-settings)")
     ap.add_argument("--write-settings", metavar="FILE", help="write the frequencies in use, to edit, and stop")
     ap.add_argument("--last-names", default=os.path.join(here, "rookie_last_names.json"))
+    ap.add_argument("--first-names", default=os.path.join(here, "rookie_first_names.csv"),
+                    help="used if the file is there")
     ap.add_argument("--position", choices=sorted(GROUP))
     ap.add_argument("--stars", type=int, choices=range(1, 6))
     ap.add_argument("--age", type=int, choices=range(16, 46), metavar="16-45")
@@ -350,7 +364,8 @@ def main(argv=None):
                 json.dump(out, f, indent=1)
             print("wrote", a.write_settings)
             return 0
-        g = Generator(read_tables(a.rookie_big), save, read_last_names(a.last_names), settings, a.seed)
+        g = Generator(read_tables(a.rookie_big), save, read_last_names(a.last_names), settings, a.seed,
+                      read_first_names(a.first_names) if os.path.exists(a.first_names) else None)
         players = [g.player(a.position, a.stars, a.age, a.ethnicity, a.body, a.first, a.last) for _ in range(a.count)]
         write_csv(a.out, players)
     except (GeneratorError, E.EditError, OSError, ValueError, KeyError) as e:
