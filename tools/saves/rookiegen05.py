@@ -10,11 +10,13 @@ The dynasty save gives what rookie.big has no table for: how often each handedne
 the other ratings by position and star level. It's read at run time: nothing from the game's files is kept here.
 
 Assumed, not yet checked in the game:
-  * baserun.csv is speed; platepit.csv is a pitcher's plate discipline
+  * platepit.csv is a pitcher's plate discipline
   * buntgen.csv's power column: 1 a strong hitter, 3 a weak one
   * hczone.csv's Low / Medium / High contact: under 40, under 65, the rest
-  * pitch velocities are mph (4sfbvel.csv), other pitches the fastball's less "pitch_mph_drop": how mph becomes the
-    save's 0-100 velocity is still to be worked out
+  * pitches other than the fastball are its mph less "pitch_mph_drop"
+
+A save's pitch velocity is mph itself (the database's fastball velocity is the save's for 1380 of 1381 pitchers).
+Batting stances and pitching deliveries are any that a player in the save has, each as likely as another.
 """
 import argparse
 import collections
@@ -31,9 +33,11 @@ RIGHT_THROWERS = ("C", "2B", "3B", "SS")  # (they only ever throw right-handed)
 PITCHERS = ("SP", "RP")
 GROUP = {"C": "3BC", "3B": "3BC", "2B": "2BSSCF", "SS": "2BSSCF", "CF": "2BSSCF", "1B": "1B", "LF": "LF", "RF": "RF",
          "SP": "P", "RP": "P"}
-FROM_SAVE = ("range", "arm", "accuracy", "stealing", "baserunning")  # (no table: drawn from the save's players)
+FROM_SAVE = ("speed", "range", "arm", "accuracy", "stealing")  # (no table: drawn from the save's players)
 
 DEFAULTS = {
+    # stances and deliveries: "any" (every one in the save equally) or "as_common" (as often as the save's players)
+    "animations": "any",
     "age": {"18": 12, "19": 28, "20": 12, "21": 28, "22": 14, "23": 6},
     # "bats/throws": weight, by position; a position left out is counted from the save
     "handedness": {},
@@ -242,10 +246,12 @@ class Generator:
                  facial_hair=_pick(rng, dict(enumerate(self.s["facial_hair"][eth]))))
 
         for name in ("stance", "swing") + (("delivery",) if pit else ()):
-            p[name] = _pick(rng, self.save["look"][name])
+            seen = self.save["look"][name]
+            p[name] = _pick(rng, seen if self.s["animations"] == "as_common" or name == "swing"
+                            else dict.fromkeys(seen, 1))
         for name in FROM_SAVE:
             p[name] = self._from_save(name, group, star)
-        p["speed"] = self._rating("baserun.csv", starlevel=star, position=group)
+        p["baserunning"] = self._rating("baserun.csv", starlevel=star, position=group)
         p["fielding"] = self._rating("fielding.csv", starlevel=star, position=group)
         p["power"] = self._rating("power.csv", starlevel=star, position=pos if pit else group)
         p["contact"] = self._rating("contact.csv", starlevel=star, position=group)
