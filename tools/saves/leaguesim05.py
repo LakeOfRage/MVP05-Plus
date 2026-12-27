@@ -250,7 +250,7 @@ def main(argv=None):
     ap.add_argument("--out", default="league.csv")
     ap.add_argument("--settings", help="mvp05-settings.toml, for Dynasty Adjustments")
     ap.add_argument("--raw", action="store_true", help="ratings as the tables leave them, not spread as the save's")
-    ap.add_argument("--extra", type=float, default=5, help="rookies beyond the retirees, percent of each position")
+    ap.add_argument("--extra", type=float, default=11, help="rookies beyond the retirees, percent of each position")
     a = ap.parse_args(argv)
     try:
         ed = E.Editor(a.save_folder)
