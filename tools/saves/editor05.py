@@ -410,7 +410,9 @@ class Editor:
                             velocity=f(p + 14)) if kind else None)
         return dict(stamina=f(32), current=f(CURRENT), fastball=dict(control=f(45), velocity=f(52)), pitches=out)
 
-    def set_pitch(self, k, slot, kind, movement, control, velocity):
+    def set_pitch(self, k, slot, kind, movement, control, velocity, trajectory=None):
+        """trajectory (1-7, the database's pitch description: which way it breaks) is kept as it is when None. With
+        0 the pitch doesn't move in the game, whatever its movement"""
         if not 0 <= slot < 4:
             raise EditError("a pitcher has four pitches besides his fastball (slots 0-3)")
         if kind and kind not in PITCHES:
@@ -422,8 +424,13 @@ class Editor:
         for off, val, top in ((0, movement, 15), (7, control, 100), (14, velocity, 100)):
             if not 0 <= val <= top:
                 raise EditError(f"{val} is out of range (0-{top})")
-            v &= ~(127 << (p + off))
-            v |= (val & 127) << (p + off)
+            mask = 15 if off == 0 else 127  # (movement is 4 bits: the trajectory is the 3 above it)
+            v &= ~(mask << (p + off))
+            v |= (val & mask) << (p + off)
+        if trajectory is not None:
+            if not 0 <= trajectory <= 7:
+                raise EditError(f"trajectory {trajectory} is out of range (0-7)")
+            v = (v & ~(7 << (p + 4))) | (trajectory << (p + 4))
         self.x[at:at + 24] = v.to_bytes(24, "little")
         self._note(k, ratings=True)
         self.changed.append(f"{self.name(k)}: pitch {slot + 2} set to {PITCHES.get(kind, 'none')}")

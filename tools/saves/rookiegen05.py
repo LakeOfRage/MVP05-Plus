@@ -50,6 +50,9 @@ DEFAULTS = {
     "asian_countries": {"japanese": 60, "korean": 25, "chinese": 15},
     # stances and deliveries: "any" (every one in the save equally) or "as_common" (as often as the save's players)
     "animations": "any",
+    # how many points better a hitter's contact and power are against the other hand's pitchers than his own side's
+    # (switch hitters: none). The 2005 players': right-handers about 2, left-handers about 5
+    "platoon_gap": {"contact": 6, "power": 6},
     "age": {"18": 12, "19": 28, "20": 12, "21": 28, "22": 14, "23": 6},
     # "bats/throws": weight, by position; a position left out is counted from the save
     "handedness": {},
@@ -171,8 +174,22 @@ def read_save(save):
                 have = [x for x in p["pitches"] if x]
                 count[pos][len(have)] += 1
                 kinds[pos].update(x["kind"] for x in have)
+    shapes = collections.defaultdict(collections.Counter)  # {(pitch kind, throwing hand): {trajectory: pitchers}}
+    for k in ed.save["names"]:
+        try:
+            p = ed.pitches(k)
+            if not p:
+                continue
+            v, hand = ed._bits(k)[1], E.THROWS[ed.info(k)["throws"]]
+        except (E.EditError, KeyError, IndexError):
+            continue
+        for (at, _), x in zip(E.SLOTS, p["pitches"]):
+            shape = (v >> (at + 4)) & 7
+            if x and shape:
+                shapes[x["kind"], hand][shape] += 1
+                shapes[x["kind"], None][shape] += 1
     names = set(ed.save["names"].values())
-    return dict(hand=hand, rates=rates, count=count, kinds=kinds, look=look, names=names)
+    return dict(hand=hand, rates=rates, count=count, kinds=kinds, shapes=shapes, look=look, names=names)
 
 
 class Generator:
@@ -287,6 +304,11 @@ class Generator:
         bunt = 1 if p["power"] >= 60 else 2 if p["power"] >= 40 else 3
         p["bunting"] = self._rating("buntgen.csv", skip=1, power=bunt)
 
+        for n in ("contact", "power"):
+            half = 0 if bats == "S" else self.s["platoon_gap"][n] / 2
+            for vs in "RL":
+                p[f"{n}_vs_{vs}"] = max(0, min(100, round(p[n] + (-half if vs == bats else half))))
+
         level = "Low" if p["contact"] < 40 else "Medium" if p["contact"] < 65 else "High"
         for vs in ("R", "L"):
             side = bats if bats != "S" else ("L" if vs == "R" else "R")
@@ -320,12 +342,18 @@ class Generator:
                     speed = mph - self.s["pitch_mph_drop"][str(k)] + rng.randint(-2, 2)
                 pitches.append(f"{E.PITCHES[k]} {speed}")
             p["pitches"] = "; ".join(pitches)
+            shapes, numbers = self.save["shapes"], {n: k for k, n in E.PITCHES.items()}
+            found = []
+            for x in pitches:
+                kind = numbers[x.rsplit(" ", 1)[0]]
+                found.append(_pick(rng, shapes.get((kind, throws)) or shapes.get((kind, None)) or {4: 1}))
+            p["trajectories"] = " ".join(map(str, found))
         return p
 
 
 COLUMNS = ("first last position second stars age ethnicity country bats throws height weight body skin face hair hair_colour "
-           "facial_hair stance swing delivery contact power speed fielding range arm accuracy durability stealing "
-           "baserunning discipline bunting stamina control movement pickoff fastball_mph pitches zones_vs_R "
+           "facial_hair stance swing delivery contact power contact_vs_R contact_vs_L power_vs_R power_vs_L speed fielding range arm accuracy durability stealing "
+           "baserunning discipline bunting stamina control movement pickoff fastball_mph pitches trajectories zones_vs_R "
            "zones_vs_L pull_spray_oppo_vs_R pull_spray_oppo_vs_L hr_fb_ld_gb_vs_R hr_fb_ld_gb_vs_L").split()
 
 
@@ -375,7 +403,8 @@ def add_free_agent(ed, p, db=None):
         ed.set_positions(k, code[p["position"]], s if s in E.second_choices(code[p["position"]]) else None)
     ratings = {n: p[n] for n in ("speed", "fielding", "range", "arm", "accuracy", "durability", "stealing",
                                  "baserunning")}
-    ratings.update(contact_l=p["contact"], contact_r=p["contact"], power_l=p["power"], power_r=p["power"])
+    ratings.update(contact_l=p["contact_vs_L"], contact_r=p["contact_vs_R"], power_l=p["power_vs_L"],
+                   power_r=p["power_vs_R"])
     ed.set_ratings(k, **ratings)
     det = {n: p[n] for n in ("face", "skin", "hair", "hair_colour", "facial_hair", "body", "stance", "swing",
                              "discipline", "bunting") + LOOKS + APPROACH}
@@ -404,12 +433,14 @@ def add_free_agent(ed, p, db=None):
         ed.set_pitching(k, p["stamina"], max(1, p["control"]), p["fastball_mph"])
         kinds = {n: i for i, n in E.PITCHES.items()}
         thrown = [x.rsplit(" ", 1) for x in p["pitches"].split("; ") if x]
+        shapes = [int(x) for x in p["trajectories"].split()]
         for slot in range(4):
             if slot < len(thrown):
                 name, mph = thrown[slot]
-                ed.set_pitch(k, slot, kinds[name], round(p["movement"] * 15 / 100), max(1, p["control"]), int(mph))
+                ed.set_pitch(k, slot, kinds[name], E.movement_kept(p["movement"]), max(1, p["control"]), int(mph),
+                             shapes[slot])
             else:
-                ed.set_pitch(k, slot, 0, 0, 0, 0)
+                ed.set_pitch(k, slot, 0, 0, 0, 0, 0)
     ed.changed.append(f"{p['first']} {p['last']}: CPU-generated ({p['position']}, {p['stars']} stars, {p['age']})")
     return k, born
 
