@@ -1,26 +1,32 @@
-"""A new league made by CPU-generated rookies living through N seasons: development, aging, retirement and a draft
-each winter, with the game's own tables. Nothing is written to a save: the league is listed as a CSV, with a report
-comparing it with the save's players.
+"""A new league made by CPU-generated rookies living through N seasons, each winter as the game runs it (read from
+default.xbe). Nothing is written to a save: the league is listed as a CSV, with a report comparing it with the save's
+players.
 
   python leaguesim05.py ROOKIE_BIG PROGRESS_BIG SAVE_FOLDER [--years 20] [--seed 1] [--out league.csv]
-                        [--settings mvp05-settings.toml] [--extra 11]
+                        [--settings mvp05-settings.toml] [--sim sim.json] [--write-sim FILE] [--calibration 100]
 
-The league is the save's size, with as many players at each position (a generated player goes into the record of one
-of his kind). Each winter everyone is a year older; ratings change; players retire (retire.csv); each position drafts
-a rookie for every retiree and --extra percent of the position more, then lets its weakest go. Stars never change.
-Clubs, contracts and budgets aren't simulated.
+The first players are rookies at the ages of the save's players. The league is the save's size, in 30 organizations of four levels (majors, AAA, AA, A) and free agents. A winter:
+  1. retirements: retire.csv's chance for the age and stars, less the better he is among players of that age and
+     position. A minor leaguer counts as older (AAA 6 years, AA 10, A 14; a free agent 5), with the game's caps
+  2. a rookie for each retiree, with his stars: a pitcher of the same kind, a hitter of a new position
+  3. some contracts run out, and the clubs take turns signing free agents, the worst club first
+  4. each organization fills its levels from the majors down
+  5. everyone is a year older and his ratings change (progbadj / progbinc / progbdec, pitchers progp...)
 
-The tables alone leave the league far stronger than 2005's, so at the end each rating is rescaled (--raw: not): the
-players keep their order, and the values are spread as the save's hitters' and pitchers' are.
+The game's: the rolls and step sizes, the retirement formula, the offsets and caps, the rookies' stars, roles and
+ages, the signing turns. Estimated here: how well a player did and how much he played (from his ratings and roster
+spot), how many contracts run out, the quotas each level is filled by, a player's overall, and how far the ratings
+other than contact and power move (scaled to what one 2006 spring showed). Not simulated: injuries, contracts'
+money, trades. The defaults (SIM) can all be changed with --sim.
 
-Assumed (the game's own offseason code isn't known):
-  * progbadj / progpadj.csv: each rating rolls up, down or same on its own, every year
-  * progbinc / progbdec (pitchers: progp...): how far, by age and the rating now (0-39, 40-59, 60-79, 80-99)
-  * a pitch's mph moves a quarter as far as a rating would
+The league can come out stronger or weaker than the save's, so at the end each rating is rescaled: the players keep
+their order, and the values are spread as the save's hitters' and pitchers' are. --calibration 0 leaves them as the
+winters did, 100 (the default) spreads them fully, and between is a mix.
 """
 import argparse
 import collections
 import csv
+import json
 import sys
 
 import editor05 as E
@@ -29,9 +35,27 @@ import rookiegen05 as G
 HITTER_SKILLS = ("contact", "power", "speed", "fielding", "range", "arm", "accuracy", "discipline", "bunting",
                  "baserunning")
 PITCHER_SKILLS = ("stamina", "control", "movement", "pickoff", "speed", "fielding", "discipline", "bunting")
-STEPS = ((1, 5), (6, 10), (11, 15))
-PROTECTED = 3  # (seasons a draftee is safe from being let go)
-AGE_PENALTY = 2.0  # (points off a player's standing for each year past 30, when the weakest are let go)
+LEVELS = ("MLB", "AAA", "AA", "A")
+ORGS = 30
+
+SIM = {
+    # years added to a player's age when the game asks if he retires
+    "level_offsets": {"MLB": 0, "AAA": 6, "AA": 10, "A": 14, "FA": 5},
+    "retirement_cap": 300,  # (a winter)
+    "pitcher_cap": 60,  # (past this many, a pitcher retires only by age: 20% a year past 40)
+    # percent of the free agents, the weakest, who retire too, past the cap (a winter in a real save: 372 retired)
+    "free_agent_cleanup": 12,
+    "rookie_age": {"18": 1, "19": 1, "20": 1},
+    # --- estimates ---
+    "contract_expiry": 15,  # (percent of rostered players who become free agents each winter)
+    # a season's performance, 0-100: his place among his level's players, this much of it luck (percent)
+    "performance_luck": 50,
+    "performance": 100,  # (percent of the game's effect of performance on development; 0: none)
+    "playing_time": 100,  # (percent of the game's effect of little playing time)
+    # how far each rating moves, against contact and power (1.0)
+    "rating_scale": {"speed": 0.4},
+    "calibration": 100,
+}
 
 
 def settings_from_toml(path):
@@ -46,16 +70,42 @@ def settings_from_toml(path):
     return out
 
 
+def sim_settings(path=None, **over):
+    """SIM, with a JSON file's keys and the given ones over it"""
+    out = json.loads(json.dumps(SIM))
+    given = {}
+    if path:
+        with open(path, encoding="utf-8") as f:
+            given = json.load(f)
+    given.update({k: v for k, v in over.items() if v is not None})
+    for k, v in given.items():
+        if k not in out:
+            raise ValueError(f"no setting {k}")
+        out[k] = {**out[k], **v} if isinstance(v, dict) else v
+    return out
+
+
+def _cumulative(roll, chances):
+    """the index of the first chance the running total passes roll, or None"""
+    total = 0.0
+    for i, c in enumerate(chances):
+        total += c
+        if total > roll:
+            return i
+    return None
+
+
 class League:
-    def __init__(self, generator, progress, retire, slots, adjust, extra=11):
-        """progress: progress.big's tables; retire: rookie.big's retire.csv; slots: {position: players}"""
-        self.g, self.rng, self.slots, self.extra = generator, generator.rng, slots, extra
+    def __init__(self, generator, progress, retire, shape, adjust, sim=None):
+        """progress: progress.big's tables; retire: rookie.big's retire.csv; shape: league_shape()'s"""
+        self.g, self.rng = generator, generator.rng
+        self.shape, self.sim = shape, sim or sim_settings()
         self.up_x, self.down_x = adjust["dev_speed"] / 100, adjust["aging"] / 100
         self.retire_x = adjust["retirement"] / 100
         self.odds, self.steps = {}, {}
         for kind in "bp":
             for r in progress[f"prog{kind}adj.csv"][1:]:
-                self.odds[kind, int(r[0]), int(r[1])] = (float(r[2]), float(r[3]))
+                self.odds[kind, int(r[0]), int(r[1])] = (float(r[2]), float(r[3]), float(r[4]))
             for way, name in ((1, "inc"), (-1, "dec")):
                 for r in progress[f"prog{kind}{name}.csv"][2:]:
                     self.steps[kind, way, int(r[0])] = [[float(x) for x in r[1 + 3 * i:4 + 3 * i]] for i in range(4)]
@@ -65,49 +115,14 @@ class League:
         if adjust["rookie_quality"] in better:
             for r in generator.t["star.csv"][1:]:
                 r[2:7] = [str(x / 100) for x in better[adjust["rookie_quality"]]]
+        self.hitting = {r[0]: float(r[1]) for r in generator.t["star.csv"][1:] if r[0] not in G.PITCHERS}
         generator.used.clear()  # (the save's players all go)
         self.players = []
 
-    def rookie(self, position):
-        p = self.g.player(position=position)
-        p["years"] = 0
+    def rookie(self, position, stars=None, age=None):
+        p = self.g.player(position=position, stars=stars, age=age)
+        p.update(org=None, level="FA")
         return p
-
-    def develop(self, p):
-        pit = p["position"] in G.PITCHERS
-        kind, age = "p" if pit else "b", min(45, max(18, p["age"]))
-        up, down = self.odds[kind, age, p["stars"]]
-        up, down = up * self.up_x, down * self.down_x
-        if up + down > 1:
-            up, down = up / (up + down), down / (up + down)
-
-        def change(value):
-            roll = self.rng.random()
-            way = 1 if roll < up else -1 if roll < up + down else 0
-            if not way:
-                return 0
-            chances = self.steps[kind, way, age][min(3, max(0, (value - 20) // 20))]
-            return way * self.rng.randint(*self.rng.choices(STEPS, chances)[0])
-
-        for n in PITCHER_SKILLS if pit else HITTER_SKILLS:
-            p[n] = max(0, min(99, p[n] + change(p[n])))
-        if pit:
-            for n in ("contact", "power"):
-                p[n] = max(0, min(99, p[n] + change(p[n])))
-            old = p["fastball_mph"]
-            new = max(70, min(101, old + round(change(70) / 4)))
-            p["fastball_mph"] = new
-            thrown = [x.rsplit(" ", 1) for x in p["pitches"].split("; ") if x]
-            p["pitches"] = "; ".join(f"{n} {max(50, min(100, int(v) + new - old))}" for n, v in thrown)
-        self.platoon(p)
-
-    def retires(self, p):
-        age = p["age"]
-        if age >= 45:
-            return True
-        if age not in self.retire:
-            return False
-        return self.rng.random() * 100 < self.retire[age][p["stars"] - 1] * self.retire_x
 
     @staticmethod
     def overall(p):
@@ -115,29 +130,198 @@ class League:
             return (2 * p["control"] + p["movement"] + p["stamina"] + 4 * (p["fastball_mph"] - 70)) / 5
         return (2 * p["contact"] + 2 * p["power"] + p["speed"] + p["fielding"] + p["arm"]) / 7
 
-    def standing(self, p):
-        young = 2 * p["stars"] if p["age"] < 26 else 0
-        return self.overall(p) + young - AGE_PENALTY * max(0, p["age"] - 30)
-
-    def calibrate(self, vanilla):
-        """each rating spread as the save's is (hitters and pitchers apart), the players' order kept"""
-        for pit in (False, True):
-            names = (PITCHER_SKILLS + ("fastball_mph", "contact", "power")) if pit else HITTER_SKILLS
-            old = [p for p in vanilla if (p["position"] in G.PITCHERS) == pit]
-            new = [p for p in self.players if (p["position"] in G.PITCHERS) == pit]
-            for n in names:
-                was = sorted(p[n] for p in old)
-                order = sorted(new, key=lambda p: (p[n], self.rng.random()))
-                before = {id(p): p[n] for p in new}
-                for i, p in enumerate(order):
-                    p[n] = round(was[i * len(was) // len(order)])
-                if n == "fastball_mph":
-                    for p in new:
-                        thrown = [x.rsplit(" ", 1) for x in p["pitches"].split("; ") if x]
-                        move = p[n] - before[id(p)]
-                        p["pitches"] = "; ".join(f"{k} {max(50, min(100, int(v) + move))}" for k, v in thrown)
+    # ---- retirement -----------------------------------------------------------------------------------------------
+    def retirements(self):
+        """the players who retire this winter, asked in the game's order"""
+        span = {}  # {(age, position): (lowest overall, highest)}
         for p in self.players:
-            self.platoon(p)
+            o, key = self.overall(p), (p["age"], p["position"])
+            lo, hi = span.get(key, (o, o))
+            span[key] = (min(lo, o), max(hi, o))
+        order = {"FA": 0, "MLB": 1, "AAA": 2, "AA": 3, "A": 4}
+        gone, pitchers = [], 0
+        for p in sorted(self.players, key=lambda p: order[p["level"]]):
+            if len(gone) >= self.sim["retirement_cap"]:
+                break
+            pit = p["position"] in G.PITCHERS
+            age = p["age"] + self.sim["level_offsets"][p["level"]]
+            if pit and pitchers > self.sim["pitcher_cap"]:
+                chance = (age - 40) * 0.2
+            elif age < 24:
+                continue
+            elif age >= 45:
+                chance = 1
+            else:
+                lo, hi = span.get((age, p["position"]), (0, 0))
+                rank = (self.overall(p) - lo) / (hi - lo) if hi > lo else 1
+                chance = self.retire[age][p["stars"] - 1] / 100 * (1 - rank) * self.retire_x
+            if self.rng.random() < chance:
+                gone.append(p)
+                pitchers += pit
+        ids = set(map(id, gone))
+        free = sorted((p for p in self.players if p["level"] == "FA" and id(p) not in ids), key=self.overall)
+        return gone + free[:round(len(free) * self.sim["free_agent_cleanup"] / 100)]
+
+    def replacement(self, p):
+        """the rookie who takes a retiree's place"""
+        position = p["position"] if p["position"] in G.PITCHERS else G._pick(self.rng, self.hitting)
+        return self.rookie(position, p["stars"], int(G._pick(self.rng, self.sim["rookie_age"])))
+
+    # ---- clubs ----------------------------------------------------------------------------------------------------
+    def club(self, org, level="MLB"):
+        return [p for p in self.players if p["org"] == org and p["level"] == level]
+
+    def strength(self, roster, position, count):
+        best = sorted((self.overall(p) for p in roster if p["position"] == position), reverse=True)[:count]
+        return sum(best) / count
+
+    def signings(self):
+        """the clubs take turns, the worst first, one free agent each, until none can sign another"""
+        size = sum(self.shape["size"].values()) // ORGS
+        orgs = collections.defaultdict(list)
+        for p in self.players:
+            if p["org"] is not None:
+                orgs[p["org"]].append(p)
+        majors = {o: [p for p in orgs[o] if p["level"] == "MLB"] for o in range(ORGS)}
+        turn = sorted(range(ORGS), key=lambda o: sum(map(self.overall, majors[o])) / max(1, len(majors[o])))
+        free = [p for p in self.players if p["org"] is None]
+        self.rng.shuffle(free)
+        pitchers = collections.Counter()
+        signed = True
+        while free and signed:
+            signed = False
+            for o in turn:
+                if not free or len(orgs[o]) >= size:
+                    continue
+                pool = [p for p in free if pitchers[o] < 15 or p["position"] not in G.PITCHERS]
+                if not pool:
+                    continue
+                method = self.rng.randrange(4)
+                if method % 2:  # (at the club's weakest position)
+                    need = min(("SP", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF"),
+                               key=lambda x: self.strength(majors[o], x, {"SP": 5, "LF": 3, "CF": 3, "RF": 3}.get(x, 1)))
+                    fits = G.PITCHERS if need == "SP" else (need,)
+                    at = [p for p in pool if p["position"] in fits or p.get("second") in fits]
+                    pool = at or pool[:1]
+                best = max(pool, key=(lambda p: p["stars"]) if method < 2 else self.overall)
+                free.remove(best)
+                best["org"] = o
+                orgs[o].append(best)
+                majors[o].append(best)  # (he counts towards the club's strength from now on)
+                pitchers[o] += best["position"] in G.PITCHERS
+                signed = True
+
+    def fill(self):
+        """each organization's levels from the majors down: the positions first, then the best left"""
+        orgs = collections.defaultdict(list)
+        for p in self.players:
+            if p["org"] is not None:
+                orgs[p["org"]].append(p)
+        for o in range(ORGS):
+            left = sorted(orgs[o], key=self.overall, reverse=True)
+            for level in LEVELS:
+                size = self.shape["size"][level] // ORGS + (o < self.shape["size"][level] % ORGS)
+                staff = round(size * self.shape["pitchers"][level])
+                took = []
+
+                def take(fits, count, second=False):
+                    for p in list(left):
+                        if count <= 0 or len(took) >= size:
+                            break
+                        if p["position"] in fits or (second and p.get("second") in fits):
+                            took.append(p)
+                            left.remove(p)
+                            count -= 1
+                    return count
+
+                take(("SP",), 5)
+                take(("RP",), staff - len(took))
+                take(G.PITCHERS, staff - len(took))
+                for pos in self.hitting:
+                    if take((pos,), 1):
+                        take((pos,), 1, second=True)
+                take([*self.hitting], size - len(took))
+                take(G.PITCHERS, size - len(took))
+                for p in took:
+                    p["level"] = level
+            for p in left:
+                p.update(org=None, level="FA")
+
+    # ---- the season -----------------------------------------------------------------------------------------------
+    def season_stats(self):
+        """{id(player): (his place among his level's, 0-1; games played, or None)} for the rostered"""
+        out, peers = {}, collections.defaultdict(list)
+        for p in self.players:
+            if p["level"] != "FA":
+                peers[p["level"], p["position"] in G.PITCHERS].append(p)
+        for group in peers.values():
+            group.sort(key=self.overall)
+            for i, p in enumerate(group):
+                out[id(p)] = [(i + 0.5) / len(group), None]
+        for o in range(ORGS):
+            for level in LEVELS:
+                roster = sorted(self.club(o, level), key=self.overall, reverse=True)
+                starters = collections.Counter()
+                for p in roster:
+                    pos = p["position"]
+                    starters[pos] += 1
+                    if pos in G.PITCHERS:
+                        games = 30 if starters[pos] <= {"SP": 5, "RP": 6}[pos] else self.rng.randrange(20)
+                    else:
+                        games = 130 if starters[pos] <= 1 else self.rng.randrange(60)
+                    out[id(p)][1] = games
+        return out
+
+    def develop(self, p, place=None, games=None):
+        """a spring's changes to his ratings. place: his performance's (0-1), games: he played; None: no effect"""
+        pit = p["position"] in G.PITCHERS
+        kind, age = "p" if pit else "b", min(45, max(18, p["age"]))
+        up, down, same = self.odds[kind, age, p["stars"]]
+        odds = (down * self.down_x, same, up * self.up_x)
+        odds = [x / max(1, sum(odds)) for x in odds]
+        rest = 0  # (the step roll's shift for little playing time)
+        if games is not None:
+            if pit and games < 20:
+                rest = -games
+            elif not pit and games < 30:
+                rest = -20 + games * 2 / 3
+            rest *= self.sim["playing_time"] / 100
+        luck = self.sim["performance_luck"] / 100
+        width = 3 if pit else 5
+
+        def change(value):
+            bonus = 0
+            if place is not None:
+                score = 100 * ((1 - luck) * place + luck * self.rng.random())
+                bonus = -20 if score < 40 else -10 if score <= 60 else 0 if score <= 70 else 10 if score <= 90 else 20
+                bonus *= self.sim["performance"] / 100
+            way = _cumulative(max(0, self.rng.random() + bonus / 100), odds)
+            if way is None or way == 1:
+                return int(self.rng.random() * 3 - 1)  # (the game's: +1 one time in three)
+            way = -1 if way == 0 else 1
+            chances = self.steps[kind, way, age][0 if value <= 39 else 1 if value <= 59 else 2 if value <= 79 else 3]
+            band = _cumulative(self.rng.random() + way * rest / 100, chances) or 0
+            step = int(self.rng.random() * width) + width * band
+            return way * step + ((p["stars"] - 1) // 2 if way > 0 else 0)
+
+        def moved(n):
+            return max(0, min(99, p[n] + round(change(p[n]) * self.sim["rating_scale"].get(n, 1))))
+
+        for n in PITCHER_SKILLS if pit else HITTER_SKILLS:
+            p[n] = moved(n)
+        if pit:
+            for n in ("contact", "power"):
+                p[n] = moved(n)
+            old = p["fastball_mph"]
+            new = max(70, min(101, old + max(-3, min(3, round(change(70) / 3)))))
+            p["fastball_mph"] = new
+            self._pitch_speeds(p, new - old)
+        self.platoon(p)
+
+    @staticmethod
+    def _pitch_speeds(p, move):
+        thrown = [x.rsplit(" ", 1) for x in p.get("pitches", "").split("; ") if x]
+        p["pitches"] = "; ".join(f"{n} {max(50, min(100, int(v) + move))}" for n, v in thrown)
 
     def platoon(self, p):
         for n in ("contact", "power"):
@@ -146,30 +330,70 @@ class League:
                 p[f"{n}_vs_{vs}"] = max(0, min(99, round(p[n] + (-half if vs == p["bats"] else half))))
 
     def season(self):
-        """one winter: {"retired": n, "drafted": n, "released": n}"""
+        """one winter and spring: {"retired": n, "expired": n}"""
         tally = collections.Counter()
+        gone = self.retirements()
+        tally["retired"] = len(gone)
+        ids = set(map(id, gone))
+        rookies = [self.replacement(p) for p in gone]
+        self.players = [p for p in self.players if id(p) not in ids] + rookies
+        for p in self.players:
+            if p["org"] is not None and self.rng.random() * 100 < self.sim["contract_expiry"]:
+                p.update(org=None, level="FA")
+                tally["expired"] += 1
+        self.signings()
+        self.fill()
+        stats = self.season_stats()
         for p in self.players:
             p["age"] += 1
-            p["years"] += 1
-            self.develop(p)
-        stay = [p for p in self.players if not self.retires(p)]
-        tally["retired"] = len(self.players) - len(stay)
-        out = []
-        for pos, size in self.slots.items():
-            here = [p for p in stay if p["position"] == pos]
-            drafted = [self.rookie(pos) for _ in range(size - len(here) + round(size * self.extra / 100))]
-            tally["drafted"] += len(drafted)
-            here += drafted
-            # (let go: the weakest of those past their first seasons; a star's promise counts for the young)
-            here.sort(key=lambda p: (p["years"] < PROTECTED, self.standing(p)), reverse=True)
-            tally["released"] += len(here) - size
-            out += here[:size]
-        self.players = out
+            self.develop(p, *stats.get(id(p), (None, None)))
         return tally
 
     def run(self, years):
-        self.players = [self.rookie(pos) for pos, size in self.slots.items() for _ in range(size)]
+        # (the first players: rookies, at the ages the save's players are, so they don't all grow old together)
+        self.players = [self.rookie(pos, age=self.rng.choice(self.shape["ages"][pos]))
+                        for pos, n in self.shape["positions"].items() for _ in range(n)]
+        # (the first clubs: everyone a free agent)
+        self.signings()
+        self.fill()
         return [self.season() for _ in range(years)]
+
+    def calibrate(self, vanilla):
+        """each rating spread as the save's is (hitters and pitchers apart), the players' order kept;
+        sim["calibration"] percent of the way there"""
+        weight = self.sim["calibration"] / 100
+        if not weight:
+            return
+        for pit in (False, True):
+            names = (PITCHER_SKILLS + ("fastball_mph", "contact", "power")) if pit else HITTER_SKILLS
+            old = [p for p in vanilla if (p["position"] in G.PITCHERS) == pit]
+            new = [p for p in self.players if (p["position"] in G.PITCHERS) == pit]
+            for n in names:
+                was = sorted(p[n] for p in old)
+                order = sorted(new, key=lambda p: (p[n], self.rng.random()))
+                for i, p in enumerate(order):
+                    before = p[n]
+                    p[n] = round(before + weight * (was[i * len(was) // len(order)] - before))
+                    if n == "fastball_mph":
+                        self._pitch_speeds(p, p[n] - before)
+        for p in self.players:
+            self.platoon(p)
+
+
+def league_shape(vanilla):
+    """the save's league: players at each position, each level's size and share of pitchers"""
+    size, pit = {}, {}
+    for i, level in enumerate(LEVELS):
+        here = [p for p in vanilla if p["team"] is not None and p["team"] // ORGS == i]
+        if not here:
+            raise G.GeneratorError(f"the save has nobody in {level}: a dynasty save is needed")
+        size[level] = len(here)
+        pit[level] = sum(p["position"] in G.PITCHERS for p in here) / len(here)
+    ages = collections.defaultdict(list)
+    for p in vanilla:
+        ages[p["position"]].append(p["age"])
+    return dict(positions=dict(collections.Counter(p["position"] for p in vanilla)), size=size, pitchers=pit,
+                ages=dict(ages))
 
 
 def _movement(pit):
@@ -190,7 +414,8 @@ def save_league(ed):
             pit = ed.pitches(k) if pos in G.PITCHERS else None
         except (E.EditError, KeyError, IndexError):
             continue
-        p = dict(position=pos, age=ed._year() - i["born"].year if i["born"] else 25,
+        p = dict(position=pos, age=ed._year() - i["born"].year if i["born"] else 25, team=ed.save["placed"].get(k),
+                 name=ed.name(k), born=i["born"], bats=E.BATS[i["bats"]],
                  stars=d.get("starpower", 0) + 1, contact=(r["contact_l"] + r["contact_r"]) / 2,
                  power=(r["power_l"] + r["power_r"]) / 2,
                  **{n: r[n] for n in ("speed", "fielding", "range", "arm", "accuracy", "baserunning")},
@@ -249,29 +474,38 @@ def main(argv=None):
     ap.add_argument("--seed", type=int)
     ap.add_argument("--out", default="league.csv")
     ap.add_argument("--settings", help="mvp05-settings.toml, for Dynasty Adjustments")
-    ap.add_argument("--raw", action="store_true", help="ratings as the tables leave them, not spread as the save's")
-    ap.add_argument("--extra", type=float, default=11, help="rookies beyond the retirees, percent of each position")
+    ap.add_argument("--sim", help="a JSON file of the simulation's settings (see --write-sim)")
+    ap.add_argument("--write-sim", metavar="FILE", help="write the simulation's settings, to edit, and stop")
+    ap.add_argument("--calibration", type=int, help="percent the ratings are spread as the save's (default 100)")
+    if argv is None:
+        argv = sys.argv[1:]
+    if "--write-sim" in argv:
+        with open(argv[argv.index("--write-sim") + 1], "w", encoding="utf-8") as f:
+            json.dump(SIM, f, indent=2)
+        return 0
     a = ap.parse_args(argv)
     try:
+        sim = sim_settings(a.sim, calibration=a.calibration)
         ed = E.Editor(a.save_folder)
         g = G.open_generator(a.rookie_big, ed, seed=a.seed)
         vanilla = save_league(ed)
-        slots = dict(collections.Counter(p["position"] for p in vanilla))
-        league = League(g, G.read_tables(a.progress_big), g.t["retire.csv"], slots,
-                        settings_from_toml(a.settings), a.extra)
+        league = League(g, G.read_tables(a.progress_big), g.t["retire.csv"], league_shape(vanilla),
+                        settings_from_toml(a.settings), sim)
         years = league.run(a.years)
-        if not a.raw:
-            league.calibrate(vanilla)
+        league.calibrate(vanilla)
         with open(a.out, "w", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, G.COLUMNS + ["years"], extrasaction="ignore")
+            w = csv.DictWriter(f, G.COLUMNS + ["org", "level"], extrasaction="ignore")
             w.writeheader()
             w.writerows(league.players)
     except (G.GeneratorError, E.EditError, OSError, ValueError, KeyError) as e:
         print("error:", e, file=sys.stderr)
         return 1
     total = sum(years, collections.Counter())
-    print(f"{len(league.players)} players; a winter's average: {total['retired'] // len(years)} retired, "
-          f"{total['drafted'] // len(years)} drafted, {total['released'] // len(years)} let go")
+    n = max(1, len(years))
+    levels = collections.Counter(p["level"] for p in league.players)
+    print(f"{len(league.players)} players; a winter's average: {total['retired'] // n} retired and replaced, "
+          f"{total['expired'] // n} contracts run out")
+    print("levels:", ", ".join(f"{k} {levels[k]}" for k in (*LEVELS, "FA")))
     print(report(vanilla, league.players))
     print(f"wrote {a.out}")
     return 0
