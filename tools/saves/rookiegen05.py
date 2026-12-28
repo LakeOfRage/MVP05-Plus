@@ -56,6 +56,13 @@ DEFAULTS = {
     "age": {"18": 12, "19": 28, "20": 12, "21": 28, "22": 14, "23": 6},
     # "bats/throws": weight, by position; a position left out is counted from the save
     "handedness": {},
+    # over the handedness above: hitters' batting side {"R": , "L": , "S": }, the percent of left-handed throwers
+    # among pitchers and among fielders who can throw left (1B and the outfield); None: as the save's
+    "bats_mix": None,
+    "pitchers_throw_left": None,
+    "fielders_throw_left": None,
+    # {ethnicity: weight}; None: as rookie.big's ethnic.csv
+    "ethnicity": None,
     # by ethnicity, the weights of values 0, 1, 2 ...
     "hair_colour": {"caucasian": [40, 8, 14, 10, 14, 14], "african": [95, 5], "latin": [80, 8, 6, 2, 2, 2],
                     "asian": [96, 4]},
@@ -210,6 +217,12 @@ class Generator:
         other = sets.get("latin", set()) | sets.get("asian", set())
         self.lasts = {e: sorted(sets.get(e, set())) for e in ETHNICITIES}
         self.lasts["caucasian"] = sorted({n for n in lasts if n not in other} | sets.get("caucasian", set()))
+        # (a save has room for 11 letters of a first name and 15 of a last)
+        fits = lambda names, most: [n for n in names if len(n) <= most]
+        self.firsts = {e: fits(v, 11) for e, v in self.firsts.items()}
+        self.lasts = {e: fits(v, 15) for e, v in self.lasts.items()}
+        self.countries = {c: dict(first=fits(v["first"], 11), last=fits(v["last"], 15))
+                          for c, v in self.countries.items()}
 
     def _row(self, table, **want):
         head = [h.lower() for h in self.t[table][0]]
@@ -244,6 +257,8 @@ class Generator:
 
         looks = [r for r in t["ethnic.csv"][1:]]
         fix = lambda e: "caucasian" if e == "cuacasian" else e  # (as ethnic.csv's first row spells it)
+        if not ethnicity and self.s["ethnicity"]:
+            ethnicity = _pick(rng, self.s["ethnicity"])
         if ethnicity:
             looks = [r for r in looks if fix(r[3]) == ethnicity]
         i = _pick(rng, {n: _num(r[2]) for n, r in enumerate(looks)})
@@ -266,6 +281,11 @@ class Generator:
         if pos in RIGHT_THROWERS:
             weights = {k: w for k, w in weights.items() if k.endswith("/R")} or {"R/R": 1}
         bats, throws = _pick(rng, weights).split("/")
+        if self.s["bats_mix"] and not pit:
+            bats = _pick(rng, self.s["bats_mix"])
+        left = self.s["pitchers_throw_left" if pit else "fielders_throw_left"]
+        if left is not None and pos not in RIGHT_THROWERS:
+            throws = "L" if rng.random() * 100 < left else "R"
 
         heights = t["height.csv"][1:]
         h = _pick(rng, {int(r[1]): _num(r[0]) for r in heights})
@@ -388,19 +408,17 @@ def open_generator(rookie_big, save, settings=None, seed=None):
 ZONE_BIT = 14  # (the nine hot/cold zones, 2 bits each, in the vs-LHP and vs-RHP rows, in hczone.csv's order)
 
 
-def add_free_agent(ed, p, db=None):
-    """the generated player p in place of the save's worst free agent of his kind (not written: ed.write does that).
-    (his key, his born date)"""
-    code = {v: k for k, v in E.PRIMARY.items()}
-    second = {v: k for k, v in E.SECONDARY.items()}
+def ethnicity_shares(tables):
+    """{ethnicity: percent} of rookies, as ethnic.csv has them"""
+    total = collections.Counter()
+    for r in tables["ethnic.csv"][1:]:
+        total["caucasian" if r[3] == "cuacasian" else r[3]] += _num(r[2])
+    return {e: 100 * total[e] / sum(total.values()) for e in ETHNICITIES}
+
+
+def write_ratings(ed, k, p):
+    """p's ratings, details, zones and pitches into record k"""
     pit = p["position"] in PITCHERS
-    # (the date the game is at isn't needed: a birthday early in the season's year gives him the age asked for)
-    born = datetime.date(ed._year() - p["age"], 1, 1) + datetime.timedelta(days=random.randrange(90))
-    k = ed.create_player(p["first"], p["last"], code[p["position"]], E.BATS.index(p["bats"]),
-                         E.THROWS.index(p["throws"]), born, "Average", None, p["height"], p["weight"], db)
-    if not pit:
-        s = second.get(p["second"])
-        ed.set_positions(k, code[p["position"]], s if s in E.second_choices(code[p["position"]]) else None)
     ratings = {n: p[n] for n in ("speed", "fielding", "range", "arm", "accuracy", "durability", "stealing",
                                  "baserunning")}
     ratings.update(contact_l=p["contact_vs_L"], contact_r=p["contact_vs_R"], power_l=p["power_vs_L"],
@@ -441,6 +459,36 @@ def add_free_agent(ed, p, db=None):
                              shapes[slot])
             else:
                 ed.set_pitch(k, slot, 0, 0, 0, 0, 0)
+
+
+def born_date(ed, p, rng=random):
+    # (the date the game is at isn't needed: a birthday early in the season's year gives him the age asked for)
+    return datetime.date(ed._year() - p["age"], 1, 1) + datetime.timedelta(days=rng.randrange(90))
+
+
+def write_player(ed, k, p, born, number=None):
+    """the generated player p into record k (one of his kind, pitcher or hitter): name, position, info, ratings,
+    details, hot and cold zones and pitches. Stats, contract and clubs aren't touched"""
+    code = {v: k_ for k_, v in E.PRIMARY.items()}
+    second = {v: k_ for k_, v in E.SECONDARY.items()}
+    pit = p["position"] in PITCHERS
+    primary = code[p["position"]]
+    ed.set_name(k, p["first"], p["last"])
+    s = None if pit else second.get(p["second"])
+    ed.set_positions(k, primary, s if s in E.second_choices(primary) else (None if pit else primary))
+    ed.set_info(k, ed.info(k)["number"] if number is None else number, E.BATS.index(p["bats"]),
+                E.THROWS.index(p["throws"]), p["height"], p["weight"], born)
+    write_ratings(ed, k, p)
+
+
+def add_free_agent(ed, p, db=None):
+    """the generated player p in place of the save's worst free agent of his kind (not written: ed.write does that).
+    (his key, his born date)"""
+    code = {v: k for k, v in E.PRIMARY.items()}
+    born = born_date(ed, p)
+    k = ed.create_player(p["first"], p["last"], code[p["position"]], E.BATS.index(p["bats"]),
+                         E.THROWS.index(p["throws"]), born, "Average", None, p["height"], p["weight"], db)
+    write_player(ed, k, p, born)
     ed.changed.append(f"{p['first']} {p['last']}: CPU-generated ({p['position']}, {p['stars']} stars, {p['age']})")
     return k, born
 

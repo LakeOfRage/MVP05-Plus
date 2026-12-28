@@ -37,6 +37,10 @@ HITTER_SKILLS = ("contact", "power", "speed", "fielding", "range", "arm", "accur
 PITCHER_SKILLS = ("stamina", "control", "movement", "pickoff", "speed", "fielding", "discipline", "bunting")
 LEVELS = ("MLB", "AAA", "AA", "A")
 ORGS = 30
+# the save's teams at each level (30 and 31 are the All-Star teams; 122 on, the Legends and other special teams,
+# which are no club's and are left as they are)
+TEAMS = {"MLB": range(0, 30), "AAA": range(32, 62), "AA": range(62, 92), "A": range(92, 122)}
+SPECIAL = 122
 
 SIM = {
     # years added to a player's age when the game asks if he retires
@@ -55,6 +59,8 @@ SIM = {
     # how far each rating moves, against contact and power (1.0)
     "rating_scale": {"speed": 0.4},
     "calibration": 100,
+    # the players' stars: "game" (as the game makes rookies), "2005" (as the save's players), or five weights, 1-5
+    "star_mix": "game",
 }
 
 
@@ -116,7 +122,6 @@ class League:
             for r in generator.t["star.csv"][1:]:
                 r[2:7] = [str(x / 100) for x in better[adjust["rookie_quality"]]]
         self.hitting = {r[0]: float(r[1]) for r in generator.t["star.csv"][1:] if r[0] not in G.PITCHERS}
-        generator.used.clear()  # (the save's players all go)
         self.players = []
 
     def rookie(self, position, stars=None, age=None):
@@ -349,14 +354,87 @@ class League:
             self.develop(p, *stats.get(id(p), (None, None)))
         return tally
 
-    def run(self, years):
+    def first_stars(self, count):
+        """the first players' stars (their rookies inherit them, so this is the league's mix for good), or Nones for
+        the game's own odds"""
+        mix = self.sim["star_mix"]
+        if mix == "game":
+            return [None] * count
+        if mix == "2005":
+            have = self.shape["stars"]
+            stars = [have[i * len(have) // count] for i in range(count)]
+            self.rng.shuffle(stars)
+            return stars
+        if len(mix) != 5 or min(mix) < 0 or sum(mix) <= 0:
+            raise ValueError("the star mix is five numbers, 1 to 5 stars, not all 0")
+        return self.rng.choices(range(1, 6), mix, k=count)
+
+    def run(self, years, progress=None):
+        """progress(done, years): called after each winter"""
         # (the first players: rookies, at the ages the save's players are, so they don't all grow old together)
-        self.players = [self.rookie(pos, age=self.rng.choice(self.shape["ages"][pos]))
-                        for pos, n in self.shape["positions"].items() for _ in range(n)]
+        slots = [pos for pos, n in self.shape["positions"].items() for _ in range(n)]
+        self.players = [self.rookie(pos, star, self.rng.choice(self.shape["ages"][pos]))
+                        for pos, star in zip(slots, self.first_stars(len(slots)))]
         # (the first clubs: everyone a free agent)
         self.signings()
         self.fill()
-        return [self.season() for _ in range(years)]
+        out = []
+        for i in range(years):
+            out.append(self.season())
+            if progress:
+                progress(i + 1, years)
+        return out
+
+    def settle(self, quota):
+        """each organization's levels made to hold exactly what the save's teams do. quota[org][level]: (pitchers,
+        hitters). An organization keeps its own players where they fit; what it's short of comes from the free agents"""
+        pit = lambda p: p["position"] in G.PITCHERS
+        orgs = collections.defaultdict(list)
+        for p in self.players:
+            if p["org"] is not None:
+                orgs[p["org"]].append(p)
+        got = {(o, lv): [] for o in range(ORGS) for lv in LEVELS}
+
+        def take(pool, o, level):
+            """from pool (best first) into the team, its pitchers and hitters up to the quota"""
+            here = got[o, level]
+            np_, nh = quota[o][level]
+
+            def add(test, want):
+                for p in list(pool):
+                    if want <= 0:
+                        break
+                    if test(p):
+                        here.append(p)
+                        pool.remove(p)
+                        want -= 1
+
+            room = lambda: np_ - sum(map(pit, here))
+            add(lambda p: p["position"] == "SP", min(room(), 5 - sum(p["position"] == "SP" for p in here)))
+            add(pit, room())
+            for pos in self.hitting:
+                if nh - sum(not pit(p) for p in here) > 0 and not any(p["position"] == pos for p in here):
+                    add(lambda p: p["position"] == pos, 1)
+            add(lambda p: not pit(p), nh - sum(not pit(p) for p in here))
+
+        spare = [p for p in self.players if p["org"] is None]
+        for o in range(ORGS):
+            left = sorted(orgs[o], key=self.overall, reverse=True)
+            for level in LEVELS:
+                take(left, o, level)
+            spare += left
+        spare.sort(key=self.overall, reverse=True)
+        for level in LEVELS:
+            for o in self.rng.sample(range(ORGS), ORGS):
+                take(spare, o, level)
+                np_, nh = quota[o][level]
+                if (sum(map(pit, got[o, level])), sum(not pit(p) for p in got[o, level])) != (np_, nh):
+                    raise ValueError("there aren't enough pitchers or hitters to fill every team")
+        for (o, level), team in got.items():
+            for p in team:
+                p.update(org=o, level=level)
+        for p in spare:
+            p.update(org=None, level="FA")
 
     def calibrate(self, vanilla):
         """each rating spread as the save's is (hitters and pitchers apart), the players' order kept;
@@ -383,8 +461,9 @@ class League:
 def league_shape(vanilla):
     """the save's league: players at each position, each level's size and share of pitchers"""
     size, pit = {}, {}
-    for i, level in enumerate(LEVELS):
-        here = [p for p in vanilla if p["team"] is not None and p["team"] // ORGS == i]
+    vanilla = [p for p in vanilla if p["team"] is None or p["team"] < SPECIAL]
+    for level in LEVELS:
+        here = [p for p in vanilla if p["team"] in TEAMS[level]]
         if not here:
             raise G.GeneratorError(f"the save has nobody in {level}: a dynasty save is needed")
         size[level] = len(here)
@@ -393,7 +472,7 @@ def league_shape(vanilla):
     for p in vanilla:
         ages[p["position"]].append(p["age"])
     return dict(positions=dict(collections.Counter(p["position"] for p in vanilla)), size=size, pitchers=pit,
-                ages=dict(ages))
+                ages=dict(ages), stars=sorted(p["stars"] for p in vanilla))
 
 
 def _movement(pit):
@@ -414,7 +493,7 @@ def save_league(ed):
             pit = ed.pitches(k) if pos in G.PITCHERS else None
         except (E.EditError, KeyError, IndexError):
             continue
-        p = dict(position=pos, age=ed._year() - i["born"].year if i["born"] else 25, team=ed.save["placed"].get(k),
+        p = dict(key=k, position=pos, age=ed._year() - i["born"].year if i["born"] else 25, team=ed.save["placed"].get(k),
                  name=ed.name(k), born=i["born"], bats=E.BATS[i["bats"]],
                  stars=d.get("starpower", 0) + 1, contact=(r["contact_l"] + r["contact_r"]) / 2,
                  power=(r["power_l"] + r["power_r"]) / 2,

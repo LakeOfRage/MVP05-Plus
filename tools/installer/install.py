@@ -5145,10 +5145,30 @@ def save_editor_tool(frm, root, tk, ttk):
         bar.grid(row=len(labels) + 3, column=0, columnspan=2, sticky="we", pady=(10, 0))
         ttk.Button(bar, text="Cancel", command=w.destroy).pack(side="right")
         ttk.Button(bar, text="Generate", command=go).pack(side="right", padx=(0, 6))
+
+        def everyone():
+            w.destroy()
+            computerize_all()
+        ttk.Button(bar, text="CPU-Generate ALL Rosters...", command=everyone).pack(side="left", padx=(0, 18))
         w.bind("<Escape>", lambda _: w.destroy())
         w.grab_set()
 
     sgen.configure(command=generate_player)
+
+    def computerize_all():
+        import leagueui05 as LU
+        dynasties = [x for x in saves if x["type"] in ("Dynasty", "Owner Mode")]
+        if not dynasties:
+            return say("There are no dynasty saves yet.", "#a33")
+        cur = saves[box.current()] if 0 <= box.current() < len(saves) else None
+
+        def written(folder):
+            st.pop("ed", None)
+            load_saves()
+            say("All rosters computerized. The old save is in Saves > Backups.", "#1a7f37")
+        LU.show(plf.winfo_toplevel(), root, tk, ttk,
+                [dict(x, label=f"{x['name']} ({when_text(x['when'])})") for x in dynasties],
+                dynasties.index(cur) if cur in dynasties else None, written)
     pbook = ttk.Notebook(plf)
     pbook.grid(row=2, column=0, columnspan=2, sticky="nwe", pady=(6, 0))
     # (Ratings, Pitching and Player Info share one height, the tallest's, so switching among them doesn't resize the

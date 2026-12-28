@@ -197,11 +197,17 @@ def _pitch_rows(x):
     return rows
 
 
+_TAGS = []  # (the last positions found: an edit rarely moves them, and finding them again is slow)
+
+
 def _tags(x):
+    if _TAGS and all(x[p:p + 4] == _TAGS[0] for p in _TAGS[1]):
+        return _TAGS[1]
     import dynasty05 as DY
     with DY._in_lib():
         import tablesconv as T
-    return T.tags(x, T.TX)
+    _TAGS[:] = [T.TX, T.tags(x, T.TX)]
+    return _TAGS[1]
 
 
 def _key_rows(x):
@@ -1517,7 +1523,9 @@ class Editor:
             if r == "SP" and sl:
                 nxt = min(nxt, len(sl) - 1)
             area += bytes((sl + [0] * cap)[:cap]) + struct.pack("<II", len(sl), nxt) + bytes(sl)
-        if bytes(area) != bytes(x[p0:q]):
+        if len(area) == q - p0:  # (nothing after it moves)
+            x[p0:q] = area
+        else:
             self._splice(p0, q - p0, area)
 
     def _year(self):
