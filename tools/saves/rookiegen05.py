@@ -16,7 +16,12 @@ Assumed, not yet checked in the game:
   * pitches other than the fastball are its mph less "pitch_mph_drop"
 
 A save's pitch velocity is mph itself (the database's fastball velocity is the save's for 1380 of 1381 pitchers).
-Batting stances and pitching deliveries are any that a player in the save has, each as likely as another.
+Control and movement are rolled for each pitch on its own (control.csv / movement.csv); "movement" is the average
+of the pitches besides the fastball, whose movement isn't written.
+
+Batting stances and pitching deliveries are drawn by tier (common, uncommon, rare, never): the generic ones are common
+and the signature ones uncommon unless the settings say otherwise. A rookie_settings.json in the game's folder is read
+by the Launcher and by the command line (--settings wins over it).
 """
 import argparse
 import collections
@@ -48,8 +53,11 @@ BODY_TYPES = ("Lean", "Average", "Heavy")  # (body 0-2: the names are ours)
 DEFAULTS = {
     # where Asian players come from: their first and last names go together (rookie_asian_names.json)
     "asian_countries": {"japanese": 60, "korean": 25, "chinese": 15},
-    # stances and deliveries: "any" (every one in the save equally) or "as_common" (as often as the save's players)
-    "animations": "any",
+    # how often each batting stance or pitching delivery of a tier is drawn, next to one of another
+    "animation_tiers": {"common": 100, "uncommon": 1, "rare": 0.25, "never": 0},
+    # {number: tier} where it isn't the default one (a key may carry its name: "9 Sosa, Sammy")
+    "stances": {},
+    "deliveries": {},
     # how many points better a hitter's contact and power are against the other hand's pitchers than his own side's
     # (switch hitters: none). The 2005 players': right-handers about 2, left-handers about 5
     "platoon_gap": {"contact": 6, "power": 6},
@@ -70,6 +78,36 @@ DEFAULTS = {
     "pitch_mph_drop": {"1": 9, "2": 13, "3": 24, "4": 12, "5": 2, "6": 7, "7": 6, "8": 2, "9": 4, "10": 10, "11": 9,
                        "12": 12, "13": 18, "14": 10},
 }
+
+# the game's batting stances and pitching deliveries by number ("used by": the database's players with one whose
+# name isn't known). Stances 0-6 and deliveries 0-9 are unnamed
+STANCES = ("Generic", "Bent", "Crouched", "Upright", "Open", "High", "Closed", "Jones, Andruw", "Ramirez, Manny",
+    "Sosa, Sammy", "Ordonez, Magglio", "Thome, Jim", "Guerrero, Vladimir", "Piazza, Mike", "Ichiro", "Giambi, Jason",
+    "Garciaparra, Nomar", "Griffey Jr., Ken", "Gonzalez, Luis", "Sheffield, Gary", "Bagwell, Jeff",
+    "Rodriguez, Alex", "Jeter, Derek", "Batista, Tony", "Beltre, Adrian", "Everett, Carl", "Ortiz, David",
+    "Martinez, Edgar", "Williams, Bernie", "Durham, Ray", "used by Brad Fullmer", "used by Larry Walker",
+    "used by Craig Counsell", "used by Julio Franco", "used by Fernando Vina", "used by Soriano, Renteria",
+    "used by Berkman, Boone", "used by Casey, Giles", "used by Delgado, Womack", "used by Moises Alou",
+    "used by Crawford, Figgins", "used by Ruben Sierra", "used by Posada, Burnitz", "used by Chipper Jones",
+    "used by Frank Thomas", "used by Damon, Green", "used by Catalanotto, Juan Gonzalez", "used by Floyd, Hunter",
+    "used by Matsui, Rowand", "used by Helton, Crede", "used by Abreu, Giles", "used by Glaus, Patterson",
+    "used by Pujols, Wells", "Ruth, Babe", "Gehrig, Lou", "Jackson, Reggie", "Morgan, Joe", "Carew, Rod", "Cobb, Ty",
+    "Berra, Yogi", "Wagner, Honus", "used by Leonard, J. Robinson", "Reese, Pee Wee", "used by Slaughter, Yount",
+    "Matsui, Kazuo", "Chavez, Eric")
+DELIVERIES = ("Generic 0", "Generic 1", "Generic 2", "Generic 3", "Generic 4", "Generic 5", "Generic 6", "Generic 7",
+    "Generic 8", "Generic 9", "used by R. Johnson, Francis", "Nomo, Hideo", "Ishii, Kazuhisa",
+    "used by Maddux, Peavy", "Brown, Kevin", "used by P. Martinez, Cruz", "Kim, Byung-Hyun", "Schmidt, Jason",
+    "Nelson, Jeff", "Hasegawa, Shigetoshi", "Hernandez, Orlando", "Park, Chan Ho", "Mussina, Mike",
+    "used by Wakefield, Niekro", "Nen, Robb", "used by Colon, Lowe", "Weber, Ben", "used by Ohka, Otsuka",
+    "used by Clemens, Smoltz", "used by Pettitte, Chacin", "Rivera, Mariano", "Wells, David", "Schilling, Curt",
+    "Glavine, Tom", "Willis, Dontrelle", "Gagne, Eric", "Halladay, Roy", "Seo, Jae Weong", "Zito, Barry",
+    "used by Mulder, Bedard", "Morris, Matt", "Moyer, Jamie", "Hoffman, Trevor", "Redman, Mark", "Perez, Oliver",
+    "Prior, Mark", "Johnson, Walter", "Marichal, Juan", "Ryan, Nolan", "Paige, Satchel", "Gibson, Bob",
+    "used by Fingers, Hunter", "Seaver, Tom", "used by Wilhelm, Young", "used by Perry, Roberts",
+    "used by Feller, Spahn", "Hudson, Tim", "Foulke, Keith", "used by Oswalt, Arroyo")
+# (setting, names, the generic ones: common by default. Deliveries 3 and 4 are left out: 8 players and 1 have them)
+ANIMATIONS = {"stance": ("stances", STANCES, (0, 1, 2, 3, 4, 5)),
+              "delivery": ("deliveries", DELIVERIES, (0, 1, 2, 5, 6, 7, 8, 9))}
 
 
 class GeneratorError(Exception):
@@ -150,6 +188,20 @@ def _band(rng, header, row, skip):
     return rng.randint(a[0], a[-1])
 
 
+def animation_tiers(settings, what):
+    """{number: tier} of every stance or delivery ("stance" or "delivery"): the settings' over the defaults"""
+    key, names, generic = ANIMATIONS[what]
+    out = {i: "common" if i in generic else "uncommon" for i in range(len(names))}
+    for k, tier in (settings.get(key) or {}).items():
+        number = str(k).split()
+        if not number or not number[0].isdigit() or int(number[0]) not in out:
+            raise GeneratorError(f"{key}: no number {k!r} (0 to {len(names) - 1})")
+        if tier not in {**DEFAULTS["animation_tiers"], **settings.get("animation_tiers", {})}:
+            raise GeneratorError(f"{key}: no tier {tier!r} ({', '.join(DEFAULTS['animation_tiers'])})")
+        out[int(number[0])] = tier
+    return out
+
+
 # ---- the save's frequencies ---------------------------------------------------------------------------------------
 def read_save(save):
     """save: a save's folder, or an open Editor"""
@@ -206,6 +258,9 @@ class Generator:
         self.t, self.save = tables, save
         self.s = {**DEFAULTS, **(settings or {})}
         self.rng = random.Random(seed)
+        self.s["animation_tiers"] = {**DEFAULTS["animation_tiers"], **self.s["animation_tiers"]}
+        self.animations = {what: {i: self.s["animation_tiers"][t] for i, t in animation_tiers(self.s, what).items()}
+                           for what in ANIMATIONS}
         self.countries = countries or {}
         self.used = set(save["names"])
         rows = tables["names.csv"][1:]
@@ -308,10 +363,9 @@ class Generator:
 
         for name in LOOKS + APPROACH:
             p[name] = _pick(rng, self.save["look"][name])
-        for name in ("stance", "swing") + (("delivery",) if pit else ()):
-            seen = self.save["look"][name]
-            p[name] = _pick(rng, seen if self.s["animations"] == "as_common" or name == "swing"
-                            else dict.fromkeys(seen, 1))
+        p["swing"] = _pick(rng, self.save["look"]["swing"])
+        for name in ("stance",) + (("delivery",) if pit else ()):
+            p[name] = _pick(rng, self.animations[name])
         for name in FROM_SAVE:
             p[name] = self._from_save(name, group, star)
         p["baserunning"] = self._rating("baserun.csv", starlevel=star, position=group)
@@ -343,8 +397,7 @@ class Generator:
             p[f"pull_spray_oppo_vs_{vs}"] = "/".join(x.rstrip("%") for x in hr[3:6])
 
         if pit:
-            for name, table in (("stamina", "stamina.csv"), ("control", "control.csv"),
-                                ("movement", "movement.csv")):
+            for name, table in (("stamina", "stamina.csv"), ("control", "control.csv")):  # (control: the fastball's)
                 p[name] = self._rating(table, starlevel=star, position=pos)
             p["pickoff"] = self._rating("pickoff.csv", skip=1, handedness=throws + "HP")
             vh, vr = self._row("4sfbvel.csv", starlevel=star)
@@ -368,12 +421,17 @@ class Generator:
                 kind = numbers[x.rsplit(" ", 1)[0]]
                 found.append(_pick(rng, shapes.get((kind, throws)) or shapes.get((kind, None)) or {4: 1}))
             p["trajectories"] = " ".join(map(str, found))
+            roll = lambda table: self._rating(table, starlevel=star, position=pos)
+            p["pitch_controls"] = " ".join(str(roll("control.csv")) for _ in pitches)
+            moves = [roll("movement.csv") for _ in pitches]
+            p["pitch_movements"] = " ".join(map(str, moves))
+            p["movement"] = round(sum(moves) / len(moves)) if moves else roll("movement.csv")
         return p
 
 
 COLUMNS = ("first last position second stars age ethnicity country bats throws height weight body skin face hair hair_colour "
            "facial_hair stance swing delivery contact power contact_vs_R contact_vs_L power_vs_R power_vs_L speed fielding range arm accuracy durability stealing "
-           "baserunning discipline bunting stamina control movement pickoff fastball_mph pitches trajectories zones_vs_R "
+           "baserunning discipline bunting stamina control movement pickoff fastball_mph pitches pitch_controls pitch_movements trajectories zones_vs_R "
            "zones_vs_L pull_spray_oppo_vs_R pull_spray_oppo_vs_L hr_fb_ld_gb_vs_R hr_fb_ld_gb_vs_L").split()
 
 
@@ -398,6 +456,13 @@ def read_first_names(path):
 
 def open_generator(rookie_big, save, settings=None, seed=None):
     """a Generator with the name lists that come with it; save: as read_save takes it"""
+    own = os.path.abspath(rookie_big)
+    for _ in range(4):  # (assets/data/database/rookie.big: the game's folder)
+        own = os.path.dirname(own)
+    own = os.path.join(own, "rookie_settings.json")
+    if os.path.isfile(own):
+        with open(own, encoding="utf-8-sig") as f:
+            settings = {**json.load(f), **(settings or {})}
     with open(os.path.join(HERE, "rookie_asian_names.json"), encoding="utf-8") as f:
         countries = json.load(f)
     return Generator(read_tables(rookie_big), read_save(save), read_last_names(os.path.join(HERE, "rookie_last_names.json")),
@@ -451,11 +516,13 @@ def write_ratings(ed, k, p):
         ed.set_pitching(k, p["stamina"], max(1, p["control"]), p["fastball_mph"])
         kinds = {n: i for i, n in E.PITCHES.items()}
         thrown = [x.rsplit(" ", 1) for x in p["pitches"].split("; ") if x]
+        controls = [int(x) for x in p["pitch_controls"].split()]
+        moves = [int(x) for x in p["pitch_movements"].split()]
         shapes = [int(x) for x in p["trajectories"].split()]
         for slot in range(4):
             if slot < len(thrown):
                 name, mph = thrown[slot]
-                ed.set_pitch(k, slot, kinds[name], E.movement_kept(p["movement"]), max(1, p["control"]), int(mph),
+                ed.set_pitch(k, slot, kinds[name], E.movement_kept(moves[slot]), max(1, controls[slot]), int(mph),
                              shapes[slot])
             else:
                 ed.set_pitch(k, slot, 0, 0, 0, 0, 0)
@@ -521,6 +588,8 @@ def main(argv=None):
             out["handedness"] = {p: out["handedness"].get(p) or
                                  {k: v for k, v in c.items() if p not in RIGHT_THROWERS or k.endswith("/R")}
                                  for p, c in sorted(save["hand"].items())}
+            for what, (key, names, _) in ANIMATIONS.items():
+                out[key] = {f"{i} {names[i]}": t for i, t in animation_tiers(out, what).items()}
             with open(a.write_settings, "w", encoding="utf-8") as f:
                 json.dump(out, f, indent=1)
             print("wrote", a.write_settings)
