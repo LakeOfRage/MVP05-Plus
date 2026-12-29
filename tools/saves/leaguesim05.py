@@ -313,20 +313,40 @@ class League:
             return max(0, min(99, p[n] + round(change(p[n]) * self.sim["rating_scale"].get(n, 1))))
 
         for n in PITCHER_SKILLS if pit else HITTER_SKILLS:
-            p[n] = moved(n)
+            if n != "movement":  # (each pitch has its own, below)
+                p[n] = moved(n)
         if pit:
             for n in ("contact", "power"):
                 p[n] = moved(n)
             old = p["fastball_mph"]
             new = max(70, min(101, old + max(-3, min(3, round(change(70) / 3)))))
             p["fastball_mph"] = new
-            self._pitch_speeds(p, new - old)
+            self._develop_pitches(p, change)
         self.platoon(p)
+
+    def _develop_pitches(self, p, change):
+        """a spring's changes to each pitch besides the fastball, each rolled on its own, as the game does: control,
+        movement and speed (never within 2 mph of the fastball's)"""
+        scale = self.sim["rating_scale"]
+        for key, n in (("pitch_controls", "control"), ("pitch_movements", "movement")):
+            values = [int(v) for v in p[key].split()]
+            p[key] = " ".join(str(max(0, min(99, v + round(change(v) * scale.get(n, 1))))) for v in values)
+        top = p["fastball_mph"] - 2
+        thrown = [x.rsplit(" ", 1) for x in p["pitches"].split("; ") if x]
+        p["pitches"] = "; ".join(
+            f"{n} {max(50, min(top, int(v) + max(-3, min(3, round(change(70) / 3)))))}" for n, v in thrown)
+        moves = [int(v) for v in p["pitch_movements"].split()]
+        if moves:
+            p["movement"] = round(sum(moves) / len(moves))
 
     @staticmethod
     def _pitch_speeds(p, move):
         thrown = [x.rsplit(" ", 1) for x in p.get("pitches", "").split("; ") if x]
         p["pitches"] = "; ".join(f"{n} {max(50, min(100, int(v) + move))}" for n, v in thrown)
+
+    @staticmethod
+    def _pitch_shift(p, key, move):
+        p[key] = " ".join(str(max(0, min(99, int(v) + move))) for v in p.get(key, "").split())
 
     def platoon(self, p):
         for n in ("contact", "power"):
@@ -454,6 +474,8 @@ class League:
                     p[n] = round(before + weight * (was[i * len(was) // len(order)] - before))
                     if n == "fastball_mph":
                         self._pitch_speeds(p, p[n] - before)
+                    elif pit and n in ("control", "movement"):  # (each pitch's with it)
+                        self._pitch_shift(p, f"pitch_{n}s", p[n] - before)
         for p in self.players:
             self.platoon(p)
 
